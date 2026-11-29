@@ -1,0 +1,110 @@
+services:
+  # --- MESSAGE BROKER (RABBITMQ) ---
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: abacachat-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-guest}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # --- CACHE & PUB/SUB (REDIS) ---
+  redis:
+    image: redis:7-alpine
+    container_name: abacachat-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # --- BANCO DE DADOS: NOTES ---
+  postgres-notes:
+    image: postgres:16-alpine
+    container_name: abacachat-postgres-notes
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_NOTES_DB:-abacachat_notes}
+    ports:
+      - "${POSTGRES_NOTES_PORT:-5435}:5432"
+    volumes:
+      - postgres_notes_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d abacachat_notes"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # --- SERVIÇO: USER NOTES ---
+  notes:
+    build:
+      context: ./notes
+      dockerfile: Dockerfile
+    container_name: abacachat-notes
+    environment:
+      NOTES_SERVER_PORT: ${NOTES_SERVER_PORT:-8083}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres-notes:5432/${POSTGRES_NOTES_DB:-abacachat_notes}
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-secret}
+      NOTE_TTL_MS: ${NOTE_TTL_MS:-86400000}
+    ports:
+      - "${NOTES_SERVER_PORT:-8083}:8083"
+    depends_on:
+      postgres-notes:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # --- BANCO DE DADOS: NOTIFICATION ---
+  postgres-notification:
+    image: postgres:16-alpine
+    container_name: abacachat-postgres-notification
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_NOTIFICATION_DB:-abacachat_notification}
+    ports:
+      - "${POSTGRES_NOTIFICATION_PORT:-5436}:5432"
+    volumes:
+      - postgres_notification_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d abacachat_notification"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # --- SERVIÇO: NOTIFICATION ---
+  notification:
+    build:
+      context: ./notification
+      dockerfile: Dockerfile
+    container_name: abacachat-notification
+    environment:
+      NOTIFICATION_SERVER_PORT: ${NOTIFICATION_SERVER_PORT:-8084}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres-notification:5432/${POSTGRES_NOTIFICATION_DB:-abacachat_notification}
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672/
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-secret}
+    ports:
+      - "${NOTIFICATION_SERVER_PORT:-8084}:8084"
+    depends_on:
+      postgres-notification:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_notes_data:
+  postgres_notification_data:
