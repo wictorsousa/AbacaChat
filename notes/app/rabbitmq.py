@@ -75,7 +75,12 @@ class RabbitMQManager:
         )
         # 2. Avisa serviço de Auditoria
         await self.audit_exchange.publish(
-            aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+            aio_pika.Message(
+                body=json.dumps(self.build_audit_payload(
+                    "NOTE_CREATED", note.id, note.user_id, {"preview": note.content[:60]}
+                )).encode(),
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            ),
             routing_key="audit.note.created",
         )
         # 3. Coloca na fila de espera de 24h
@@ -89,6 +94,23 @@ class RabbitMQManager:
         await self.audit_exchange.publish(
             aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
             routing_key=routing_key,
+        )
+
+    def build_audit_payload(self, action: str, entity_id: str, actor_id: str, metadata: dict | None = None):
+        return {
+            "service": "notes-service",
+            "action": action,
+            "entityType": "NOTE",
+            "entityId": str(entity_id),
+            "actorId": str(actor_id),
+            "metadata": metadata or {},
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+        }
+
+    async def publish_audit_event(self, routing_key: str, action: str, entity_id: str, actor_id: str, metadata: dict | None = None):
+        await self.publish_audit(
+            routing_key,
+            self.build_audit_payload(action, entity_id, actor_id, metadata),
         )
 
     async def start_expiration_worker(self):
@@ -105,9 +127,11 @@ class RabbitMQManager:
                         await session.commit()
 
                         if result.rowcount > 0:
-                            await self.publish_audit(
+                            await self.publish_audit_event(
                                 "audit.note.expired",
-                                {"event": "NOTE_EXPIRED", "noteId": note_id, "userId": user_id},
+                                "NOTE_EXPIRED",
+                                note_id,
+                                user_id,
                             )
 
     async def close(self):

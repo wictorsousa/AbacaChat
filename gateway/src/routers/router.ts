@@ -20,7 +20,7 @@ export function resolveRoute(requestUrl: string): RouteMatch | null {
 
         if (matchesExact || matchesSubPath) {
             const subPath = pathname.slice(prefix.length);
-            const normalizedPath = subPath.length === 0 ? "/" : subPath;
+            const normalizedPath = subPath.length === 0 ? "" : subPath;
             const cleanBase = route.target.replace(/\/+$/, "");
 
             return {

@@ -16,6 +16,7 @@ import com.AbacaChat.user.DTO.UserUpdateRequest;
 import com.AbacaChat.user.Domain.Entity.Following;
 import com.AbacaChat.user.Domain.Entity.User;
 import com.AbacaChat.user.Messaging.AuditEventPublisher;
+import com.AbacaChat.user.Messaging.UserEventPublisher;
 import com.AbacaChat.user.Repository.FollowingRepository;
 import com.AbacaChat.user.Repository.UserRepository;
 
@@ -29,6 +30,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final FollowingRepository followingRepository;
     private final AuditEventPublisher auditPublisher;
+    private final UserEventPublisher eventsPublisher;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
@@ -152,6 +154,8 @@ public class UserService {
                 "followerHandle", follower.getHandle(),
                 "followingHandle", following.getHandle(),
                 "notify", notify));
+
+        eventsPublisher.publishFollow(followingId, followerId, follower.getHandle());
     }
 
     @Transactional
@@ -164,6 +168,8 @@ public class UserService {
         auditPublisher.publish("USER_UNFOLLOWED", followingId, followerId, Map.of(
                 "followerId", followerId.toString(),
                 "followingId", followingId.toString()));
+
+        eventsPublisher.publishUnfollow(followingId, followerId);
     }
 
     @Transactional(readOnly = true)

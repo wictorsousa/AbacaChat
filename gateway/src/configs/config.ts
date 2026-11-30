@@ -1,14 +1,20 @@
 import dotenv from "dotenv";
 import { Config } from "../interfaces/config-interface.ts";
 
-dotenv.config({ override: true });
+dotenv.config();
 
 export const config: Config = {
     GATEWAY_PORT: parseInt(process.env.GATEWAY_PORT as string) || 3030,
     KERNEL_MODULE_URL: process.env.KERNEL_MODULE_URL as string || "http://localhost:3031",
     USER_MODULE_URL: process.env.USER_MODULE_URL as string || "http://localhost:3032",
+    AUDIT_MODULE_URL: process.env.AUDIT_MODULE_URL as string || "http://localhost:3037",
     RECOMANDATION_MODULE_URL: process.env.RECOMANDATION_MODULE_URL as string || "http://localhost:3033",
     NOTIFICATION_MODULE_URL: process.env.NOTIFICATION_MODULE_URL as string || "http://localhost:3034",
     AUTHENTICATION_MODULE_URL: process.env.AUTHENTICATION_MODULE_URL as string || "http://localhost:3035",
-    USER_NOTES_MODULE_URL: process.env.USER_NOTES_MODULE_URL as string || "http://localhost:3036"
+    USER_NOTES_MODULE_URL: process.env.USER_NOTES_MODULE_URL as string || "http://localhost:3036",
+    USER_API_DOCS_URL: process.env.USER_API_DOCS_URL as string || "http://localhost:3032/v3/api-docs",
+    AUDIT_API_DOCS_URL: process.env.AUDIT_API_DOCS_URL as string || "http://localhost:3037/v3/api-docs",
+    NOTES_API_DOCS_URL: process.env.NOTES_API_DOCS_URL as string || "http://localhost:3036/openapi.json",
+    NOTIFICATION_API_DOCS_URL: process.env.NOTIFICATION_API_DOCS_URL as string || "http://localhost:3034/openapi.json",
+    OPENAPI_CACHE_TTL_MS: parseInt(process.env.OPENAPI_CACHE_TTL_MS as string) || 60000
 };

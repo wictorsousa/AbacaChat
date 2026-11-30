@@ -2,6 +2,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 
 import { config } from "./configs/config.ts";
+import { handleDocsRequest } from "./docs/handler.ts";
 import { logger } from "./loggers/logger.ts";
 import { Response } from "./response/response.ts";
 import { resolveRoute } from "./routers/router.ts";
@@ -28,6 +29,19 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "OPTIONS") {
         res.writeHead(204);
         res.end();
+        return;
+    }
+
+    if (req.method === "GET" && (req.url === "/health" || req.url?.startsWith("/health?"))) {
+        res.setHeader("Content-Type", "application/json");
+        res.writeHead(200);
+        res.end(JSON.stringify({ status: "ok", service: "gateway" }));
+        return;
+    }
+
+    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+
+    if (await handleDocsRequest(req, res, pathname)) {
         return;
     }
 

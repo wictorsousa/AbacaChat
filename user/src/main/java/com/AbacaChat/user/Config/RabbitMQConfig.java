@@ -11,9 +11,17 @@ public class RabbitMQConfig {
     @Value("${app.rabbitmq.exchange}")
     private String exchangeName;
 
+    @Value("${app.rabbitmq.events-exchange}")
+    private String eventsExchangeName;
+
     @Bean
     public TopicExchange auditExchange() {
         return new TopicExchange(exchangeName);
+    }
+
+    @Bean
+    public TopicExchange userEventsExchange() {
+        return new TopicExchange(eventsExchangeName);
     }
 
     @Bean

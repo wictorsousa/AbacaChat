@@ -5,7 +5,8 @@
   "main": "./src/gateway.ts",
   "type": "module",
   "scripts": {
-    "start": "tsx watch ./src/gateway.ts"
+    "start": "node --import tsx ./src/gateway.ts",
+    "dev": "tsx watch ./src/gateway.ts"
   },
   "keywords": [],
   "author": "",
@@ -13,7 +14,8 @@
   "dependencies": {
     "boxen": "^9.0.0",
     "chalk": "^6.0.1",
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "swagger-ui-dist": "^5.36.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

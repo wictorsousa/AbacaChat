@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audit
+  template:
+    metadata:
+      labels:
+        app: audit
+    spec:
+      containers:
+        - name: audit
+          image: abacachat/audit:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: abacachat-config
+            - secretRef:
+                name: abacachat-secrets
+          env:
+            - name: SERVER_PORT
+              value: "8082"
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:postgresql://$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB_AUDIT)"
+            - name: SPRING_DATASOURCE_USERNAME
+              value: "$(POSTGRES_USER)"
+            - name: SPRING_DATASOURCE_PASSWORD
+              value: "$(POSTGRES_PASSWORD)"
+            - name: SPRING_RABBITMQ_HOST
+              value: "$(RABBITMQ_HOST)"
+            - name: SPRING_RABBITMQ_PORT
+              value: "$(RABBITMQ_PORT)"
+            - name: SPRING_RABBITMQ_USERNAME
+              value: "$(RABBITMQ_USER)"
+            - name: SPRING_RABBITMQ_PASSWORD
+              value: "$(RABBITMQ_PASSWORD)"
+            - name: APP_RABBITMQ_EXCHANGE
+              value: "$(RABBITMQ_EXCHANGE_AUDIT)"
+            - name: APP_RABBITMQ_QUEUE
+              value: "$(RABBITMQ_QUEUE_AUDIT)"
+            - name: APP_RABBITMQ_ROUTING_KEY
+              value: "$(RABBITMQ_ROUTING_KEY_AUDIT)"
+          startupProbe:
+            tcpSocket:
+              port: 8082
+            failureThreshold: 30
+            periodSeconds: 2
+          readinessProbe:
+            tcpSocket:
+              port: 8082
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8082
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit
+spec:
+  selector:
+    app: audit
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082
