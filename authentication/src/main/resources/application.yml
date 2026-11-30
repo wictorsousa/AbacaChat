@@ -1,0 +1,38 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:${DATABASE_URL:jdbc:postgresql://localhost:5438/abacachat_auth}}
+    username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:postgres}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:postgres}}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:${RABBITMQ_HOST:localhost}}
+    port: ${SPRING_RABBITMQ_PORT:${RABBITMQ_PORT:5672}}
+    username: ${SPRING_RABBITMQ_USERNAME:${RABBITMQ_DEFAULT_USER:guest}}
+    password: ${SPRING_RABBITMQ_PASSWORD:${RABBITMQ_DEFAULT_PASS:guest}}
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-jwt-secret-change-in-production-32bytes!}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
+    issuer: ${JWT_ISSUER:abacachat-auth}
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:3000}
+  rabbitmq:
+    exchange: ${APP_RABBITMQ_EXCHANGE:audit.exchange}
+    routing-key: ${AUTH_RABBITMQ_ROUTING_KEY:audit.auth}
+    queue: ${AUTH_RABBITMQ_QUEUE:auth.user.events.queue}
+    user-events-routing-key: ${AUTH_USER_EVENTS_ROUTING_KEY:audit.user}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
+    tagsSorter: alpha
