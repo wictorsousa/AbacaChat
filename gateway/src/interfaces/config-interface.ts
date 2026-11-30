@@ -12,4 +12,6 @@ export interface Config {
     NOTES_API_DOCS_URL: string;
     NOTIFICATION_API_DOCS_URL: string;
     OPENAPI_CACHE_TTL_MS: number;
+    JWT_SECRET: string;
+    JWT_ISSUER: string;
 }

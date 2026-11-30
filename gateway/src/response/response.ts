@@ -114,6 +114,20 @@ export class Response<T = unknown> {
         });
     }
 
+    static Forbidden<T>(
+        message = "Acesso proibido.",
+        requestId?: string
+    ): Response<T> {
+        return new Response(null, 403, message, {
+            success: false,
+            requestId,
+            error: {
+                code: "FORBIDDEN",
+                message
+            }
+        });
+    }
+
     static ServiceUnavailable<T>(
         message = "Serviço temporariamente indisponível.",
         requestId?: string

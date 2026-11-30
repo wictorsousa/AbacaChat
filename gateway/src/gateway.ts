@@ -13,10 +13,12 @@ import { getCurrentTimestamp } from "./functions/current-timestamp.ts";
 import { runMiddlewares } from "./middlewares/pipeline.ts";
 import { bodyLimiter } from "./middlewares/body-limit.ts";
 import { rateLimiter } from "./middlewares/rate-limiter.ts";
+import { authMiddleware } from "./middlewares/auth.ts";
 
 const middlewares = [
     bodyLimiter(2 * 1024 * 1024),
-    rateLimiter({ maxRequests: 60, windowMs: 60000 })
+    rateLimiter({ maxRequests: 60, windowMs: 60000 }),
+    authMiddleware()
 ];
 
 const server = http.createServer(async (req, res) => {

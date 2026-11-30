@@ -16,5 +16,7 @@ export const config: Config = {
     AUDIT_API_DOCS_URL: process.env.AUDIT_API_DOCS_URL as string || "http://localhost:3037/v3/api-docs",
     NOTES_API_DOCS_URL: process.env.NOTES_API_DOCS_URL as string || "http://localhost:3036/openapi.json",
     NOTIFICATION_API_DOCS_URL: process.env.NOTIFICATION_API_DOCS_URL as string || "http://localhost:3034/openapi.json",
-    OPENAPI_CACHE_TTL_MS: parseInt(process.env.OPENAPI_CACHE_TTL_MS as string) || 60000
+    OPENAPI_CACHE_TTL_MS: parseInt(process.env.OPENAPI_CACHE_TTL_MS as string) || 60000,
+    JWT_SECRET: process.env.JWT_SECRET as string || "dev-jwt-secret-change-in-production-32bytes!",
+    JWT_ISSUER: process.env.JWT_ISSUER as string || "abacachat-auth"
 };
