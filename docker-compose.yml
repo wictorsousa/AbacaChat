@@ -105,6 +105,63 @@ services:
       redis:
         condition: service_healthy
 
+  # --- BANCO DE DADOS: RECOMMENDATION ---
+  postgres-recommendation:
+    image: postgres:16-alpine
+    container_name: abacachat-postgres-recommendation
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_RECOMMENDATION_DB:-abacachat_recommendation}
+    ports:
+      - "${POSTGRES_RECOMMENDATION_PORT:-5437}:5432"
+    volumes:
+      - postgres_recommendation_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d abacachat_recommendation"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # --- SERVIÇO: RECOMMENDATION ---
+  recommendation:
+    build:
+      context: ./recomandation
+      dockerfile: Dockerfile
+    container_name: abacachat-recommendation
+    environment:
+      RECOMMENDATION_SERVER_PORT: ${RECOMMENDATION_SERVER_PORT:-8085}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres-recommendation:5432/${POSTGRES_RECOMMENDATION_DB:-abacachat_recommendation}
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-secret}
+    ports:
+      - "${RECOMMENDATION_SERVER_PORT:-8085}:8085"
+    depends_on:
+      postgres-recommendation:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # --- BANCO DE DADOS: AUTH ---
+  postgres-auth:
+    image: postgres:16-alpine
+    container_name: abacachat-postgres-auth
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_AUTH_DB:-abacachat_auth}
+    ports:
+      - "${POSTGRES_AUTH_PORT:-5438}:5432"
+    volumes:
+      - postgres_auth_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d abacachat_auth"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_notes_data:
   postgres_notification_data:
+  postgres_recommendation_data:
+  postgres_auth_data:
