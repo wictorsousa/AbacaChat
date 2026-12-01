@@ -1,0 +1,152 @@
+generator client {
+  provider             = "prisma-client-py"
+  recursive_type_depth = -1
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ReactableEntityEnum {
+  POST
+  MESSAGE
+  COMMUNITY
+  TOPIC
+}
+
+enum ReactionTypeEnum {
+  LIKE
+  LOVE
+  LAUGH
+  WOW
+  SAD
+  ANGRY
+}
+
+model Topic {
+  id              String            @id @default(uuid()) @db.Uuid
+  name            String
+  handle          String            @unique
+  description     String            @db.Text
+  icon            Bytes?
+  slug            String            @unique
+  followers_count Int               @default(0)
+  parent_id       String?           @db.Uuid
+  created_at      DateTime          @default(now())
+  updated_at      DateTime          @updatedAt
+  deleted_at      DateTime?
+  parent          Topic?            @relation("TopicParent", fields: [parent_id], references: [id])
+  children        Topic[]           @relation("TopicParent")
+  communities     Community_Topic[]
+
+  @@index([parent_id])
+}
+
+model Community {
+  id          String            @id @default(uuid()) @db.Uuid
+  nickname    String
+  handle      String            @unique
+  description String            @db.Text
+  profile     Bytes?
+  banner      Bytes?
+  slug        String            @unique
+  user_count  Int               @default(0)
+  owner_id    String            @db.Uuid
+  created_at  DateTime          @default(now())
+  updated_at  DateTime          @updatedAt
+  deleted_at  DateTime?
+  posts       Post[]
+  topics      Community_Topic[]
+  memberships Membership[]
+}
+
+model Community_Topic {
+  id           String    @id @default(uuid()) @db.Uuid
+  community_id String    @db.Uuid
+  topic_id     String    @db.Uuid
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+  deleted_at   DateTime?
+  community    Community @relation(fields: [community_id], references: [id], onDelete: Cascade)
+  topic        Topic     @relation(fields: [topic_id], references: [id])
+
+  @@unique([community_id, topic_id])
+  @@index([topic_id])
+}
+
+model Post {
+  id                String    @id @default(uuid()) @db.Uuid
+  title             String
+  content           String    @db.Text
+  poll              Json?
+  sensitive_content Boolean   @default(false)
+  comment_enabled   Boolean   @default(true)
+  community_id      String    @db.Uuid
+  slug              String
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+  community         Community @relation(fields: [community_id], references: [id], onDelete: Cascade)
+  messages          Message[]
+
+  @@unique([community_id, slug])
+  @@index([created_at])
+}
+
+model Message {
+  id                String          @id @default(uuid()) @db.Uuid
+  content           String          @db.Text
+  files             Bytes?
+  sensitive_content Boolean         @default(false)
+  post_id           String          @db.Uuid
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  deleted_at        DateTime?
+  post              Post            @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  replied_chains    Message_Chain[] @relation("MessageReplied")
+  replying_chains   Message_Chain[] @relation("MessageReplying")
+
+  @@index([post_id])
+  @@index([created_at])
+}
+
+model Message_Chain {
+  id          String    @id @default(uuid()) @db.Uuid
+  replied_id  String    @db.Uuid
+  replying_id String    @db.Uuid
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+  deleted_at  DateTime?
+  replied     Message   @relation("MessageReplied", fields: [replied_id], references: [id], onDelete: Cascade)
+  replying    Message   @relation("MessageReplying", fields: [replying_id], references: [id], onDelete: Cascade)
+
+  @@unique([replied_id, replying_id])
+}
+
+model Reaction {
+  id             String              @id @default(uuid()) @db.Uuid
+  user_id        String              @db.Uuid
+  reactable_type ReactableEntityEnum
+  reactable_id   String              @db.Uuid
+  reaction_type  ReactionTypeEnum
+  created_at     DateTime            @default(now())
+  updated_at     DateTime            @updatedAt
+  deleted_at     DateTime?
+
+  @@unique([user_id, reactable_type, reactable_id])
+  @@index([reactable_type, reactable_id])
+}
+
+model Membership {
+  id           String    @id @default(uuid()) @db.Uuid
+  user_id      String    @db.Uuid
+  community_id String    @db.Uuid
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+  deleted_at   DateTime?
+  community    Community @relation(fields: [community_id], references: [id], onDelete: Cascade)
+
+  @@unique([community_id, user_id])
+  @@index([user_id])
+}
