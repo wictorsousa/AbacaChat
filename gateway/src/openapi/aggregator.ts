@@ -44,6 +44,40 @@ const sources: OpenApiSource[] = [
         prefix: "/notification",
         docsUrl: config.NOTIFICATION_API_DOCS_URL,
         requiresUserId: true
+    },
+    {
+        service: "kernel",
+        description: "Serviço principal (comunidades, posts, enquetes e mensagens)",
+        prefix: "/kernel",
+        docsUrl: config.KERNEL_API_DOCS_URL,
+        requiresUserId: true
+    },
+    {
+        service: "topics",
+        description: "Serviço de tópicos e interesses",
+        prefix: "/topics",
+        docsUrl: config.TOPICS_API_DOCS_URL,
+        requiresUserId: true
+    },
+    {
+        service: "reactions",
+        description: "Serviço centralizado de reações",
+        prefix: "/reactions",
+        docsUrl: config.REACTIONS_API_DOCS_URL,
+        requiresUserId: true
+    },
+    {
+        service: "authentication",
+        description: "Serviço de autenticação e JWT",
+        prefix: "/authentication",
+        docsUrl: config.AUTHENTICATION_API_DOCS_URL
+    },
+    {
+        service: "recommendation",
+        description: "Serviço de recomendações de usuários e comunidades",
+        prefix: "/recommendation",
+        docsUrl: config.RECOMMENDATION_API_DOCS_URL,
+        requiresUserId: true
     }
 ];
 
@@ -124,11 +158,7 @@ function mergeSource(
             }
 
             const mergedOperation = operation as OpenApiObject;
-            const upstreamTags = Array.isArray(mergedOperation.tags)
-                ? mergedOperation.tags.filter((tag: string) => tag !== source.service)
-                : [];
-
-            mergedOperation.tags = [source.service, ...upstreamTags];
+            mergedOperation.tags = [source.service];
             mergedOperation.operationId = buildOperationId(source.service, methodKey, publicPath);
             mergedOperation.summary = mergedOperation.summary ?? `${method.toUpperCase()} ${upstreamPath}`;
 

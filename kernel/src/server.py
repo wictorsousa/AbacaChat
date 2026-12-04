@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from src.database import db
 from src.loader import load_module
+from src.rabbitmq import mq_manager
 
 CONTROLLERS_DIR = Path(__file__).resolve().parent / "controllers"
 
@@ -14,15 +15,17 @@ CONTROLLERS_DIR = Path(__file__).resolve().parent / "controllers"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await db.connect()
+    await mq_manager.connect()
     try:
         yield
     finally:
+        await mq_manager.close()
         await db.disconnect()
 
 
 app = FastAPI(
     title="AbacaChat Kernel API",
-    description="API do kernel do AbacaChat",
+    description="API do kernel do AbacaChat (comunidades, memberships, posts, enquetes e mensagens)",
     version="1.0.0",
     lifespan=lifespan,
 )

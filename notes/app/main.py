@@ -11,14 +11,12 @@ from app.models import (
     NoteDB,
     NoteCreate,
     NoteResponse,
-    NoteReactionDB,
-    NoteReactionCreate,
-    NoteReactionResponse,
 )
 from app.auth import get_current_user_id
 from app.rabbitmq import mq_manager
 
 NOTE_TTL_MS = int(os.getenv("NOTE_TTL_MS", "86400000"))
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -35,11 +33,14 @@ async def lifespan(app: FastAPI):
     worker_task.cancel()
     await mq_manager.close()
 
+
 app = FastAPI(title="AbacaChat - User Notes Service", lifespan=lifespan)
+
 
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "notes"}
+
 
 @app.post("/", response_model=NoteResponse, status_code=201)
 async def create_note(
@@ -58,6 +59,7 @@ async def create_note(
     await mq_manager.publish_note_created(note)
     return note
 
+
 @app.get("/", response_model=list[NoteResponse])
 async def list_active_notes(
     author_id: str | None = None,
@@ -72,6 +74,7 @@ async def list_active_notes(
 
     result = await db.execute(query)
     return result.scalars().all()
+
 
 @app.delete("/{note_id}", status_code=204)
 async def delete_note(
@@ -93,53 +96,3 @@ async def delete_note(
         note_id,
         user_id,
     )
-
-@app.post("/{note_id}/reactions", response_model=NoteReactionResponse, status_code=201)
-async def react_to_note(
-    note_id: str,
-    body: NoteReactionCreate,
-    user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_db),
-):
-    now = datetime.now(timezone.utc)
-    result = await db.execute(select(NoteDB).where(NoteDB.id == note_id, NoteDB.expires_at > now))
-    note = result.scalar_one_or_none()
-
-    if not note:
-        raise HTTPException(status_code=404, detail="Nota não encontrada ou já expirada")
-
-    existing_res = await db.execute(
-        select(NoteReactionDB).where(NoteReactionDB.note_id == note_id, NoteReactionDB.user_id == user_id)
-    )
-    reaction = existing_res.scalar_one_or_none()
-
-    if reaction:
-        reaction.emoji = body.emoji
-    else:
-        reaction = NoteReactionDB(note_id=note_id, user_id=user_id, emoji=body.emoji)
-        db.add(reaction)
-
-    await db.commit()
-    await db.refresh(reaction)
-
-    await mq_manager.publish_note_reacted(
-        note_id=note.id,
-        note_author_id=note.user_id,
-        reactor_id=user_id,
-        emoji=body.emoji,
-    )
-    return reaction
-
-
-@app.delete("/{note_id}/reactions", status_code=204)
-async def remove_note_reaction(
-    note_id: str,
-    user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(
-        delete(NoteReactionDB).where(NoteReactionDB.note_id == note_id, NoteReactionDB.user_id == user_id)
-    )
-    await db.commit()
-    if result.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Reação não existe")

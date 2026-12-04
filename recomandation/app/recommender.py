@@ -7,6 +7,7 @@ from app.models import (
     RecFollowDB,
     RecUserInterestDB,
     RecRoomMemberDB,
+    RecCommunityTopicDB,
     RecDismissedDB,
     UserRecommendationResponse,
     CommunityRecommendationResponse,
@@ -16,6 +17,7 @@ WEIGHT_MUTUAL_FOLLOW = 3
 WEIGHT_COMMON_INTEREST = 2
 WEIGHT_COMMON_ROOM = 2
 WEIGHT_COMMUNITY_FOLLOWED_MEMBER = 3
+WEIGHT_COMMUNITY_TOPIC = 2
 WEIGHT_COMMUNITY_MEMBER = 1
 
 
@@ -44,11 +46,20 @@ def _build_user_reason(mutual: int, interests: int, rooms: int) -> str:
     return ", ".join(parts[:-1]) + " e " + parts[-1]
 
 
-def _build_community_reason(followed_count: int, total_members: int) -> str:
+def _build_community_reason(followed_count: int, common_topics: int, total_members: int) -> str:
+    parts: list[str] = []
     if followed_count == 1:
-        return "1 pessoa que você segue participa"
-    if followed_count > 1:
-        return f"{followed_count} pessoas que você segue participam"
+        parts.append("1 pessoa que você segue participa")
+    elif followed_count > 1:
+        parts.append(f"{followed_count} pessoas que você segue participam")
+
+    if common_topics == 1:
+        parts.append("1 tópico do seu interesse")
+    elif common_topics > 1:
+        parts.append(f"{common_topics} tópicos do seu interesse")
+
+    if parts:
+        return " e ".join(parts)
     if total_members == 1:
         return "Comunidade ativa no AbacaChat (1 membro)"
     return f"Comunidade popular no AbacaChat ({total_members} membros)"
@@ -207,6 +218,17 @@ async def recommend_communities(
     )
     already_followed = set(followed_res.scalars().all())
 
+    my_topics_res = await session.execute(
+        select(RecUserInterestDB.topic_id).where(RecUserInterestDB.user_id == user_id)
+    )
+    my_topics = set(my_topics_res.scalars().all())
+
+    comm_topics_res = await session.execute(select(RecCommunityTopicDB))
+    rooms_topics: dict[str, set[str]] = defaultdict(set)
+    for row in comm_topics_res.scalars().all():
+        if row.room_id not in excluded_rooms:
+            rooms_topics[row.room_id].add(row.topic_id)
+
     members_res = await session.execute(select(RecRoomMemberDB))
     rooms_members: dict[str, set[str]] = defaultdict(set)
     room_names: dict[str, str] = {}
@@ -218,21 +240,31 @@ async def recommend_communities(
         if row.room_name:
             room_names[row.room_id] = row.room_name
 
+    candidate_rooms = set(rooms_members.keys()) | set(rooms_topics.keys())
     results: list[CommunityRecommendationResponse] = []
-    for room_id, members in rooms_members.items():
+    for room_id in candidate_rooms:
+        members = rooms_members[room_id]
         followed_count = len(members & already_followed)
+        common_topics = len(rooms_topics[room_id] & my_topics)
         total = len(members)
-        score = followed_count * WEIGHT_COMMUNITY_FOLLOWED_MEMBER + total * WEIGHT_COMMUNITY_MEMBER
+        score = (
+            followed_count * WEIGHT_COMMUNITY_FOLLOWED_MEMBER
+            + common_topics * WEIGHT_COMMUNITY_TOPIC
+            + total * WEIGHT_COMMUNITY_MEMBER
+        )
         results.append(
             CommunityRecommendationResponse(
                 roomId=room_id,
                 roomName=room_names.get(room_id, f"Comunidade {room_id[:8]}"),
                 score=score,
                 followedMembersCount=followed_count,
+                commonTopics=common_topics,
                 totalMembers=total,
-                reason=_build_community_reason(followed_count, total),
+                reason=_build_community_reason(followed_count, common_topics, total),
             )
         )
 
-    results.sort(key=lambda r: (-r.score, -r.followedMembersCount, -r.totalMembers, r.roomId))
+    results.sort(
+        key=lambda r: (-r.score, -r.followedMembersCount, -r.commonTopics, -r.totalMembers, r.roomId)
+    )
     return results[:limit]

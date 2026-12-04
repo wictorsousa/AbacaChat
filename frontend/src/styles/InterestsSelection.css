@@ -1,0 +1,99 @@
+.wf-interests-content {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+
+/* Grade de interesses: 4 colunas no desktop, 2 no mobile */
+.wf-interests-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 16px;
+  justify-items: center;
+}
+
+.wf-interest-item {
+  width: 100%;
+  max-width: 140px;
+  background: transparent;
+  border: none;
+  color: #000000;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+}
+
+.wf-interest-icon {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.wf-interest-title {
+  width: 100%;
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+  padding: 6px 8px;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Estado selecionado em puro preto e branco */
+.wf-interest-item.is-selected .wf-interest-icon {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+.wf-interest-item.is-selected .wf-interest-title {
+  background-color: #000000;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+@media (max-width: 600px) {
+  .wf-interests-content {
+    gap: 20px;
+  }
+
+  .wf-interests-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 10px;
+  }
+
+  .wf-interest-item {
+    max-width: 120px;
+    gap: 6px;
+    padding: 4px;
+  }
+
+  .wf-interest-icon {
+    width: 56px;
+    height: 56px;
+    font-size: 16px;
+  }
+
+  .wf-interest-title {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+}

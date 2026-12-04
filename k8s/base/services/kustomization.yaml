@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: abacachat
+resources:
+  - audit.yaml
+  - authentication.yaml
+  - notification.yaml
+  - user.yaml
+  - notes.yaml
+  - recommendation.yaml
+  - kernel.yaml
+  - topics.yaml
+  - reactions.yaml
+  - frontend.yaml

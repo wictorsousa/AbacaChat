@@ -1,0 +1,136 @@
+.wf-settings-wall {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+  overflow-y: auto;
+  background-color: #ffffff;
+  color: #000000;
+  font-family: monospace, sans-serif;
+}
+
+.wf-settings-container {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: flex-start;
+}
+
+.wf-settings-topbar {
+  border: 2px solid #000000;
+  padding: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wf-settings-topbar h2 {
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.wf-settings-card {
+  border: 2px solid #000000;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wf-settings-card h3 {
+  font-size: 14px;
+  text-transform: uppercase;
+  border-bottom: 1px solid #000000;
+  padding-bottom: 6px;
+}
+
+.wf-settings-readonly-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.wf-settings-readonly-box {
+  flex: 1;
+  min-width: 200px;
+  border: 1px dashed #000000;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.wf-settings-two-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wf-settings-media-grid {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.wf-settings-media-banner-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-settings-interests-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.wf-settings-interest-btn {
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+  font-family: inherit;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wf-settings-interest-btn:hover {
+  background-color: #efefef;
+}
+
+.wf-settings-interest-btn.is-selected {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+.wf-settings-interest-name {
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.wf-settings-interest-handle {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+@media (max-width: 640px) {
+  .wf-settings-wall {
+    height: auto;
+    overflow: visible;
+    padding: 12px;
+  }
+
+  .wf-settings-two-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .wf-settings-media-grid {
+    flex-direction: column;
+  }
+}

@@ -12,6 +12,7 @@ from app.models import (
     RecFollowDB,
     RecUserInterestDB,
     RecRoomMemberDB,
+    RecCommunityTopicDB,
     UserRecommendationResponse,
 )
 
@@ -56,11 +57,12 @@ class RecommendationMQ:
         # Eventos já publicados pelo user-service (sem precisar alterar o user-service)
         await queue.bind(self.audit_exchange, routing_key="audit.user")
 
-        # Eventos de negócio publicados na abacachat.events (salas/comunidades e follows)
+        # Eventos de negócio publicados na abacachat.events (salas/comunidades, tópicos e follows)
         await queue.bind(self.events_exchange, routing_key="chat.room.*")
         await queue.bind(self.events_exchange, routing_key="user.followed")
         await queue.bind(self.events_exchange, routing_key="user.unfollowed")
         await queue.bind(self.events_exchange, routing_key="user.interest.*")
+        await queue.bind(self.events_exchange, routing_key="community.topic.*")
 
     async def _upsert_user(
         self,
@@ -162,6 +164,28 @@ class RecommendationMQ:
             )
         )
 
+    async def _add_community_topic(self, session, room_id: str, topic_id: str):
+        if not room_id or not topic_id:
+            return
+        res = await session.execute(
+            select(RecCommunityTopicDB).where(
+                RecCommunityTopicDB.room_id == room_id,
+                RecCommunityTopicDB.topic_id == topic_id,
+            )
+        )
+        if not res.scalar_one_or_none():
+            session.add(RecCommunityTopicDB(room_id=room_id, topic_id=topic_id))
+
+    async def _remove_community_topic(self, session, room_id: str, topic_id: str):
+        if not room_id or not topic_id:
+            return
+        await session.execute(
+            delete(RecCommunityTopicDB).where(
+                RecCommunityTopicDB.room_id == room_id,
+                RecCommunityTopicDB.topic_id == topic_id,
+            )
+        )
+
     async def handle_message(self, data: dict):
         # Eventos do user-service na audit.exchange usam "action"; eventos da abacachat.events usam "event"
         event_type = data.get("event") or data.get("action")
@@ -251,6 +275,16 @@ class RecommendationMQ:
                 room_id = str(data.get("roomId") or "")
                 user_id = str(data.get("userId") or "")
                 await self._remove_room_member(session, room_id, user_id)
+
+            elif event_type == "COMMUNITY_TOPIC_ADDED":
+                room_id = str(data.get("communityId") or data.get("roomId") or "")
+                topic_id = str(metadata.get("topicId") or data.get("topicId") or "")
+                await self._add_community_topic(session, room_id, topic_id)
+
+            elif event_type == "COMMUNITY_TOPIC_REMOVED":
+                room_id = str(data.get("communityId") or data.get("roomId") or "")
+                topic_id = str(metadata.get("topicId") or data.get("topicId") or "")
+                await self._remove_community_topic(session, room_id, topic_id)
 
             await session.commit()
 

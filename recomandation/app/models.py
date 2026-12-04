@@ -49,6 +49,15 @@ class RecRoomMemberDB(Base):
     user_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
 
 
+class RecCommunityTopicDB(Base):
+    __tablename__ = "rec_community_topics"
+    __table_args__ = (UniqueConstraint("room_id", "topic_id", name="uq_rec_community_topic"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    room_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    topic_id: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+
+
 class RecDismissedDB(Base):
     __tablename__ = "rec_dismissed"
     __table_args__ = (UniqueConstraint("user_id", "target_id", "target_type", name="uq_rec_dismissed"),)
@@ -75,6 +84,7 @@ class CommunityRecommendationResponse(BaseModel):
     roomName: str
     score: int
     followedMembersCount: int
+    commonTopics: int = 0
     totalMembers: int
     reason: str
 

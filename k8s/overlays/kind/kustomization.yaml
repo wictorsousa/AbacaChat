@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: abacachat
+resources:
+  - ../../base
+  - rabbitmq-ui-nodeport.yaml
+
+secretGenerator:
+  - name: abacachat-secrets
+    literals:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - RABBITMQ_USER=guest
+      - RABBITMQ_PASSWORD=guest
+      - JWT_SECRET=dev-jwt-secret-change-in-production-32bytes!
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+patches:
+  - path: gateway-nodeport.yaml
+  - path: frontend-nodeport.yaml

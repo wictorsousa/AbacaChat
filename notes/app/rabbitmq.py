@@ -16,20 +16,6 @@ class RabbitMQManager:
         self.events_exchange = None
         self.audit_exchange = None
 
-    async def publish_note_reacted(self, note_id: str, note_author_id: str, reactor_id: str, emoji: str):
-            payload = {
-                "event": "NOTE_REACTED",
-                "noteId": note_id,
-                "noteAuthorId": note_author_id,
-                "reactorId": reactor_id,
-                "emoji": emoji,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
-            await self.events_exchange.publish(
-                aio_pika.Message(body=json.dumps(payload).encode()),
-                routing_key="note.reacted",
-            )
-
     async def connect(self):
         self.connection = await aio_pika.connect_robust(RABBITMQ_URL)
         self.channel = await self.connection.channel()
