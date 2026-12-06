@@ -882,3 +882,28 @@
   text-decoration: none;
   display: inline-block;
 }
+
+/* ProfileWall: variações de perfil próprio vs visitante */
+.wf-profile-interests-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-profile-communities-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wf-profile-communities-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wf-profile-community-card {
+  gap: 8px;
+}

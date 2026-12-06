@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   apiFetchBlobUrl,
   apiRequest,
@@ -33,11 +33,15 @@ export default function App() {
 
   // Estado da área logada (comunidades e parede selecionada)
   const [communities, setCommunities] = useState([]);
+  const [discoverableUsers, setDiscoverableUsers] = useState([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState(null);
   const [activeWall, setActiveWall] = useState("welcome"); // "welcome" | "community" | "create-community" | "profile" | "settings"
   const [userAvatarUrl, setUserAvatarUrl] = useState("");
   const [avatarVersion, setAvatarVersion] = useState(0);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   useEffect(() => {
     const { token } = getStoredSession();
@@ -79,6 +83,101 @@ export default function App() {
     };
   }, [session.token]);
 
+  // Sem endpoint /user/search no serviço de usuários (fora de frontend/),
+  // agregamos usuários conhecidos pelos endpoints já existentes (seguindo,
+  // seguidores, recomendações, donos, membros e autores de posts) para busca em tempo real.
+  useEffect(() => {
+    if (!session.token || !session.user?.id) {
+      setDiscoverableUsers([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadDiscoverableUsers() {
+      const usersById = new Map();
+      const upsertUser = (u) => {
+        if (!u?.id) return;
+        const prev = usersById.get(u.id) || {};
+        usersById.set(u.id, {
+          id: u.id,
+          label: u.nickname || prev.label || u.handle || "Usuário",
+          handle: u.handle || prev.handle || "",
+          type: "user",
+          raw: { ...prev.raw, ...u },
+        });
+      };
+
+      upsertUser(session.user);
+
+      const [followingList, followersList, recommendedList, postsList, ...memberLists] =
+        await Promise.all([
+          apiRequest(`/user/following/${session.user.id}`).catch(() => []),
+          apiRequest(`/user/followers/${session.user.id}`).catch(() => []),
+          apiRequest("/recommendation/users?limit=50").catch(() => []),
+          apiRequest("/kernel/posts?take=50").catch(() => []),
+          ...communities.slice(0, 15).map((comm) =>
+            apiRequest(`/kernel/communities/${comm.id}/members?take=50`).catch(() => [])
+          ),
+        ]);
+
+      if (cancelled) return;
+
+      if (Array.isArray(followingList)) {
+        followingList.forEach(upsertUser);
+      }
+      if (Array.isArray(followersList)) {
+        followersList.forEach(upsertUser);
+      }
+      if (Array.isArray(recommendedList)) {
+        recommendedList.forEach((rec) =>
+          upsertUser({
+            id: rec.userId,
+            nickname: rec.nickname || rec.handle || "Usuário",
+            handle: rec.handle || "",
+          })
+        );
+      }
+
+      const candidateIds = new Set();
+      communities.forEach((c) => {
+        if (c.owner_id) candidateIds.add(c.owner_id);
+      });
+      if (Array.isArray(postsList)) {
+        postsList.forEach((p) => {
+          if (p.author_id) candidateIds.add(p.author_id);
+        });
+      }
+      memberLists.forEach((members) => {
+        if (Array.isArray(members)) {
+          members.forEach((m) => {
+            if (m.user_id) candidateIds.add(m.user_id);
+          });
+        }
+      });
+
+      const missingIds = Array.from(candidateIds)
+        .filter((id) => !usersById.has(id))
+        .slice(0, 40);
+
+      if (missingIds.length > 0) {
+        const fetchedProfiles = await Promise.all(
+          missingIds.map((id) => apiRequest(`/user/${id}`).catch(() => null))
+        );
+        if (cancelled) return;
+        fetchedProfiles.forEach(upsertUser);
+      }
+
+      setDiscoverableUsers(Array.from(usersById.values()));
+    }
+
+    loadDiscoverableUsers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session.token, session.user, communities]);
+
   useEffect(() => {
     if (!session.token || !session.user?.id) {
       setUserAvatarUrl("");
@@ -109,6 +208,79 @@ export default function App() {
     };
   }, [session.token, session.user?.id, avatarVersion]);
 
+  const loadNotifications = useCallback(
+    async ({ showLoading = false } = {}) => {
+      if (!session.token) return;
+      if (showLoading) setNotificationsLoading(true);
+      try {
+        const list = await apiRequest("/notification/");
+        if (Array.isArray(list)) {
+          setNotifications(list);
+        }
+      } catch {
+        // Mantém o estado atual se o serviço de notificações estiver indisponível
+      } finally {
+        if (showLoading) setNotificationsLoading(false);
+      }
+    },
+    [session.token]
+  );
+
+  useEffect(() => {
+    if (!session.token) {
+      setNotifications([]);
+      setIsNotificationsOpen(false);
+      return;
+    }
+
+    loadNotifications();
+    const intervalId = setInterval(() => {
+      loadNotifications();
+    }, 30000);
+
+    return () => clearInterval(intervalId);
+  }, [session.token, loadNotifications]);
+
+  function handleToggleNotifications() {
+    setIsNotificationsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        loadNotifications({ showLoading: true });
+      }
+      return next;
+    });
+  }
+
+  async function handleMarkNotificationRead(notificationId) {
+    if (!notificationId) return;
+    setNotifications((prev) =>
+      prev.map((item) =>
+        item.id === notificationId ? { ...item, is_read: true } : item
+      )
+    );
+    try {
+      await apiRequest(`/notification/${encodeURIComponent(notificationId)}/read`, {
+        method: "PATCH",
+      });
+    } catch {
+      // Silencioso para não travar a interface
+    }
+  }
+
+  async function handleMarkAllNotificationsRead() {
+    const unread = notifications.filter((item) => !item.is_read);
+    if (unread.length === 0) return;
+
+    setNotifications((prev) => prev.map((item) => ({ ...item, is_read: true })));
+    await Promise.all(
+      unread.map((item) =>
+        apiRequest(`/notification/${encodeURIComponent(item.id)}/read`, {
+          method: "PATCH",
+        }).catch(() => null)
+      )
+    );
+  }
+
   function handleAuthenticated(token, user) {
     saveSession(token, user);
     setSession({ token, user });
@@ -118,11 +290,14 @@ export default function App() {
     clearSession();
     setSession({ token: null, user: null });
     setCommunities([]);
+    setDiscoverableUsers([]);
     setSelectedCommunityId(null);
     setSelectedProfileUser(null);
     setActiveWall("welcome");
     setUserAvatarUrl("");
     setAvatarVersion(0);
+    setNotifications([]);
+    setIsNotificationsOpen(false);
     resetRegistration();
   }
 
@@ -308,6 +483,21 @@ export default function App() {
   const activeCommunity =
     communities.find((c) => c.id === selectedCommunityId) || null;
 
+  function handleUserUpdated(updated) {
+    const nextUser = {
+      ...session.user,
+      nickname: updated.nickname || session.user.nickname,
+      handle: updated.handle || session.user.handle,
+      email: updated.email || session.user.email,
+      description:
+        updated.description !== undefined
+          ? updated.description
+          : session.user.description,
+    };
+    saveSession(session.token, nextUser);
+    setSession({ token: session.token, user: nextUser });
+  }
+
   function renderMainWall() {
     if (activeWall === "create-community") {
       return (
@@ -319,7 +509,28 @@ export default function App() {
     }
 
     if (activeWall === "profile") {
-      return <ProfileWall user={selectedProfileUser || session.user} />;
+      return (
+        <ProfileWall
+          user={selectedProfileUser || session.user}
+          currentUser={session.user}
+          currentUserAvatarUrl={userAvatarUrl}
+          communities={communities}
+          onSelectCommunity={(comm) => {
+            setSelectedProfileUser(null);
+            setSelectedCommunityId(comm.id);
+            setActiveWall("community");
+          }}
+          onOpenCreateCommunity={() => {
+            setSelectedProfileUser(null);
+            setActiveWall("create-community");
+          }}
+          onOpenSettings={() => {
+            setSelectedProfileUser(null);
+            setActiveWall("settings");
+          }}
+          onUserUpdated={handleUserUpdated}
+        />
+      );
     }
 
     if (activeWall === "settings") {
@@ -327,16 +538,7 @@ export default function App() {
         <SettingsWall
           user={session.user}
           onClose={() => setActiveWall("welcome")}
-          onUserUpdated={(updated) => {
-            const nextUser = {
-              ...session.user,
-              nickname: updated.nickname || session.user.nickname,
-              handle: updated.handle || session.user.handle,
-              email: updated.email || session.user.email,
-            };
-            saveSession(session.token, nextUser);
-            setSession({ token: session.token, user: nextUser });
-          }}
+          onUserUpdated={handleUserUpdated}
           onAvatarUpdated={() => setAvatarVersion((prev) => prev + 1)}
         />
       );
@@ -365,6 +567,7 @@ export default function App() {
     <WelcomeScreen
       user={session.user}
       userAvatarUrl={userAvatarUrl}
+      searchableUsers={discoverableUsers}
       communities={communities}
       activeCommunityId={activeWall === "community" ? selectedCommunityId : null}
       activeFriendId={activeWall === "profile" ? selectedProfileUser?.id : null}
@@ -374,6 +577,13 @@ export default function App() {
         (!selectedProfileUser || selectedProfileUser.id === session.user?.id)
       }
       isSettingsActive={activeWall === "settings"}
+      notifications={notifications}
+      notificationsLoading={notificationsLoading}
+      isNotificationsOpen={isNotificationsOpen}
+      onToggleNotifications={handleToggleNotifications}
+      onCloseNotifications={() => setIsNotificationsOpen(false)}
+      onMarkNotificationRead={handleMarkNotificationRead}
+      onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       onSelectCommunity={(comm) => {
         setSelectedProfileUser(null);
         setSelectedCommunityId(comm.id);

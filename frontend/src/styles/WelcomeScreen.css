@@ -234,6 +234,103 @@
   color: #ffffff;
 }
 
+.wf-notifications-btn {
+  position: relative;
+}
+
+.wf-notification-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #dc2626;
+  border: 1px solid #ffffff;
+}
+
+.wf-notifications-panel {
+  flex-shrink: 0;
+  border-top: 2px solid #000000;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background-color: #ffffff;
+}
+
+.wf-notifications-title {
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.wf-notifications-list {
+  min-height: 52px;
+  max-height: 185px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wf-search-result-meta {
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.wf-notification-item {
+  width: 100%;
+  border: 1px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+  font-family: inherit;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  opacity: 0.78;
+}
+
+.wf-notification-item.is-unread {
+  border-width: 2px;
+  font-weight: bold;
+  opacity: 1;
+}
+
+.wf-notification-item:hover {
+  background-color: #000000;
+  color: #ffffff;
+  opacity: 1;
+}
+
+.wf-notification-item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.wf-notification-inline-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 4px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: #dc2626;
+}
+
+.wf-notification-message {
+  font-size: 11px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.wf-notification-time {
+  font-size: 10px;
+  opacity: 0.75;
+}
+
 .wf-logout-btn {
   flex-shrink: 0;
   border: 2px solid #000000;
