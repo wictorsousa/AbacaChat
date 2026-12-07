@@ -1,8 +1,17 @@
 import os
+from uuid import UUID
 import jwt
 from fastapi import Header, HTTPException
 
-JWT_SECRET = os.getenv("JWT_SECRET", "secret")
+JWT_SECRET = os.getenv("JWT_SECRET", "dev-jwt-secret-change-in-production-32bytes!")
+
+
+def _validate_uuid(raw_id: str) -> str:
+    try:
+        return str(UUID(str(raw_id)))
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Identificador de usuário inválido") from exc
+
 
 # auth.py
 def get_current_user_id(
@@ -11,7 +20,7 @@ def get_current_user_id(
 ) -> str:
     # 1. Prioridade: header pelo Gateway
     if x_user_id:
-        return x_user_id
+        return _validate_uuid(x_user_id)
 
     # 2. Fallback: para extrai do token JWT diretamente
     if authorization and authorization.startswith("Bearer "):
@@ -20,7 +29,7 @@ def get_current_user_id(
             payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
             user_id = payload.get("sub") or payload.get("userId") or payload.get("id")
             if user_id:
-                return str(user_id)
+                return _validate_uuid(str(user_id))
         except Exception:
             pass
 

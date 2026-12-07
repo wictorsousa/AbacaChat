@@ -366,12 +366,19 @@ async def vote_in_poll(
     payload: PollVoteCreate,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> PollView:
-    post = await _get_active_post(post_id)
+    post = await _get_active_post(post_id, include_community=True)
     if not post.poll:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Este post não possui enquete",
         )
+
+    user_id = str(user.id)
+    await _ensure_community_member(
+        post.community_id,
+        user_id,
+        post.community.owner_id if post.community else None,
+    )
 
     expires_at = _parse_expires_at(post.poll.get("expires_at"))
     if expires_at is not None and expires_at < datetime.now(timezone.utc):
@@ -387,7 +394,6 @@ async def vote_in_poll(
             detail="Opção de enquete inválida",
         )
 
-    user_id = str(user.id)
     changed = False
     existing = await db.pollvote.find_unique(
         where={"post_id_user_id": {"post_id": post.id, "user_id": user_id}}

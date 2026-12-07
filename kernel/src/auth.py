@@ -59,18 +59,25 @@ def _decode_hs256_fallback(token: str, secret: str) -> dict:
     exp = payload.get("exp")
     if isinstance(exp, (int, float)) and exp < time.time():
         raise ValueError("Token JWT expirado")
+    iss = payload.get("iss")
+    if iss is not None and JWT_ISSUER and iss != JWT_ISSUER:
+        raise ValueError("Emissor JWT inválido")
     return payload
 
 
 def _decode_token(token: str) -> dict | None:
     try:
         if pyjwt is not None:
-            return pyjwt.decode(
+            payload = pyjwt.decode(
                 token,
                 JWT_SECRET,
                 algorithms=["HS256"],
                 options={"verify_aud": False},
             )
+            iss = payload.get("iss")
+            if iss is not None and JWT_ISSUER and iss != JWT_ISSUER:
+                return None
+            return payload
         return _decode_hs256_fallback(token, JWT_SECRET)
     except Exception:
         return None

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { getInitialLetter } from '../components/DefaultMedia.jsx';
 import '../styles/CreateAccount.css';
 
@@ -96,15 +96,17 @@ export default function CreateAccountStepTwo({
     gender: initialData.gender || '',
     description: initialData.description || '',
   });
-  const previewUrl = useMemo(
-    () => (avatarFile ? URL.createObjectURL(avatarFile) : ''),
-    [avatarFile]
-  );
+  const [previewUrl, setPreviewUrl] = useState('');
 
   useEffect(() => {
-    if (!previewUrl) return;
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+    if (!avatarFile) {
+      setPreviewUrl('');
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(avatarFile);
+    setPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [avatarFile]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

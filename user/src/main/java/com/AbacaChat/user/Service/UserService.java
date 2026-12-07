@@ -38,11 +38,15 @@ public class UserService {
 
     @Transactional
     public UserResponse create(UserCreateRequest req) {
-        if (userRepository.existsByEmailOrHandle(req.email(), req.handle())) {
+        if (userRepository.existsAnyByEmailOrHandle(req.email(), req.handle())) {
             throw new IllegalArgumentException("Email ou handle já em uso.");
         }
 
-        String slug = req.handle().toLowerCase().replaceAll("[^a-z0-9]", "-");
+        String baseSlug = req.handle().toLowerCase().replaceAll("[^a-z0-9]", "-");
+        String slug = baseSlug;
+        if (userRepository.existsBySlug(slug)) {
+            slug = baseSlug + "-" + UUID.randomUUID().toString().substring(0, 6);
+        }
 
         User user = User.builder()
                 .nickname(req.nickname())
@@ -59,6 +63,7 @@ public class UserService {
 
         auditPublisher.publish("USER_CREATED", saved.getId(), saved.getId(), Map.of(
                 "handle", saved.getHandle(),
+                "nickname", saved.getNickname(),
                 "email", saved.getEmail()));
 
         return UserResponse.fromEntity(saved);
@@ -107,6 +112,7 @@ public class UserService {
     @Transactional
     public void delete(UUID id) {
         User user = getEntity(id);
+        followingRepository.softDeleteAllByUserId(id);
         userRepository.delete(user); // Dispara o @SQLDelete (Soft Delete)
 
         auditPublisher.publish("USER_DELETED", id, id, Map.of(

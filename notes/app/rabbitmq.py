@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 import json
 import aio_pika
@@ -5,6 +7,8 @@ from datetime import datetime, timezone
 from sqlalchemy import delete
 from app.database import AsyncSessionLocal
 from app.models import NoteDB
+
+logger = logging.getLogger(__name__)
 
 RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
 NOTE_TTL_MS = int(os.getenv("NOTE_TTL_MS", "86400000"))  # 24 horas padrão
@@ -16,8 +20,22 @@ class RabbitMQManager:
         self.events_exchange = None
         self.audit_exchange = None
 
-    async def connect(self):
-        self.connection = await aio_pika.connect_robust(RABBITMQ_URL)
+    async def connect(self, retries: int = 10, delay_seconds: float = 2.0):
+        for attempt in range(1, retries + 1):
+            try:
+                self.connection = await aio_pika.connect_robust(RABBITMQ_URL)
+                break
+            except Exception as exc:
+                if attempt == retries:
+                    raise
+                logger.warning(
+                    "RabbitMQ ainda indisponível (tentativa %d/%d): %s. Aguardando %.1fs...",
+                    attempt,
+                    retries,
+                    exc,
+                    delay_seconds,
+                )
+                await asyncio.sleep(delay_seconds)
         self.channel = await self.connection.channel()
 
         # Exchange principal de eventos de negócio (consumida por Notification)
@@ -56,7 +74,11 @@ class RabbitMQManager:
         }
         # 1. Avisa serviço de Notificações (para seguidores que ativaram o sino)
         await self.events_exchange.publish(
-            aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+            aio_pika.Message(
+                body=json.dumps(payload).encode(),
+                content_type="application/json",
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            ),
             routing_key="note.created",
         )
         # 2. Avisa serviço de Auditoria
@@ -65,6 +87,7 @@ class RabbitMQManager:
                 body=json.dumps(self.build_audit_payload(
                     "NOTE_CREATED", note.id, note.user_id, {"preview": note.content[:60]}
                 )).encode(),
+                content_type="application/json",
                 delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
             ),
             routing_key="audit.note.created",
@@ -72,7 +95,11 @@ class RabbitMQManager:
         # 3. Coloca na fila de espera de 24h
         delay_payload = json.dumps({"noteId": note.id, "userId": note.user_id}).encode()
         await self.channel.default_exchange.publish(
-            aio_pika.Message(body=delay_payload, delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+            aio_pika.Message(
+                body=delay_payload,
+                content_type="application/json",
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            ),
             routing_key="notes.delay.queue",
         )
 
@@ -87,13 +114,21 @@ class RabbitMQManager:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         await self.events_exchange.publish(
-            aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+            aio_pika.Message(
+                body=json.dumps(payload).encode(),
+                content_type="application/json",
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            ),
             routing_key=routing_key,
         )
 
     async def publish_audit(self, routing_key: str, payload: dict):
         await self.audit_exchange.publish(
-            aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+            aio_pika.Message(
+                body=json.dumps(payload).encode(),
+                content_type="application/json",
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            ),
             routing_key=routing_key,
         )
 
@@ -119,22 +154,27 @@ class RabbitMQManager:
         async with queue.iterator() as queue_iter:
             async for message in queue_iter:
                 async with message.process():
-                    data = json.loads(message.body.decode())
-                    note_id = data["noteId"]
-                    user_id = data["userId"]
+                    try:
+                        data = json.loads(message.body.decode())
+                        note_id = data.get("noteId")
+                        user_id = data.get("userId")
+                        if not note_id:
+                            continue
 
-                    async with AsyncSessionLocal() as session:
-                        result = await session.execute(delete(NoteDB).where(NoteDB.id == note_id))
-                        await session.commit()
+                        async with AsyncSessionLocal() as session:
+                            result = await session.execute(delete(NoteDB).where(NoteDB.id == note_id))
+                            await session.commit()
 
-                        if result.rowcount > 0:
-                            await self.publish_note_removed("NOTE_EXPIRED", note_id, user_id)
-                            await self.publish_audit_event(
-                                "audit.note.expired",
-                                "NOTE_EXPIRED",
-                                note_id,
-                                user_id,
-                            )
+                            if result.rowcount > 0:
+                                await self.publish_note_removed("NOTE_EXPIRED", note_id, user_id)
+                                await self.publish_audit_event(
+                                    "audit.note.expired",
+                                    "NOTE_EXPIRED",
+                                    note_id,
+                                    user_id,
+                                )
+                    except Exception as exc:
+                        logger.warning("Erro ao processar expiração de nota: %s", exc)
 
     async def close(self):
         if self.connection:

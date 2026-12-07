@@ -221,6 +221,10 @@ async def delete_community(
             where={"community_id": str(community_id), "deleted_at": None},
             data={"deleted_at": now},
         )
+        await tx.message.update_many(
+            where={"post": {"is": {"community_id": str(community_id)}}, "deleted_at": None},
+            data={"deleted_at": now},
+        )
 
     await mq_manager.publish_event(
         "chat.room.deleted",

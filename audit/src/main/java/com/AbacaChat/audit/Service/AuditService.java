@@ -1,6 +1,9 @@
 package com.AbacaChat.audit.Service;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
 import org.springframework.data.domain.Page;
@@ -67,6 +70,21 @@ public class AuditService {
         if (rawTimestamp == null) {
             return LocalDateTime.now();
         }
-        return LocalDateTime.parse(String.valueOf(rawTimestamp));
+        String value = String.valueOf(rawTimestamp).trim();
+        if (value.isEmpty()) {
+            return LocalDateTime.now();
+        }
+        try {
+            return OffsetDateTime.parse(value)
+                    .withOffsetSameInstant(ZoneOffset.UTC)
+                    .toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+            try {
+                return LocalDateTime.parse(value);
+            } catch (DateTimeParseException ex) {
+                log.warn("Timestamp de auditoria inválido '{}', usando horário atual.", value);
+                return LocalDateTime.now();
+            }
+        }
     }
 }

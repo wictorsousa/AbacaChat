@@ -73,10 +73,12 @@ export default function App() {
         saveSession(token, user);
         setSession({ token, user });
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        clearSession();
-        setSession({ token: null, user: null });
+        if (err?.status === 401 || err?.status === 403) {
+          clearSession();
+          setSession({ token: null, user: null });
+        }
       })
       .finally(() => {
         if (!cancelled) setSessionChecked(true);
@@ -86,15 +88,38 @@ export default function App() {
     };
   }, []);
 
+  const resetSessionState = useCallback(() => {
+    clearSession();
+    setSession({ token: null, user: null });
+    setCommunities([]);
+    setMemberCommunities([]);
+    setFollowingUsers([]);
+    setDiscoverableUsers([]);
+    setRecommendedUsers([]);
+    setRecommendedCommunities([]);
+    setSelectedCommunityId(null);
+    setSelectedProfileUser(null);
+    setActiveWall("welcome");
+    setUserAvatarUrl("");
+    setAvatarVersion(0);
+    setNotifications([]);
+    setIsNotificationsOpen(false);
+    setAuthView("login");
+    setRegisterStep(1);
+    setStepOneData({});
+    setStepTwoData({});
+    setAuthError("");
+    setPendingSession(null);
+    setSessionChecked(true);
+  }, []);
+
   useEffect(() => {
     function handleUnauthorized() {
-      clearSession();
-      setSession({ token: null, user: null });
-      setSessionChecked(true);
+      resetSessionState();
     }
     window.addEventListener("abacachat:unauthorized", handleUnauthorized);
     return () => window.removeEventListener("abacachat:unauthorized", handleUnauthorized);
-  }, []);
+  }, [resetSessionState]);
 
   useEffect(() => {
     if (!session.token) {
@@ -505,22 +530,7 @@ export default function App() {
   }
 
   function handleLogout() {
-    clearSession();
-    setSession({ token: null, user: null });
-    setCommunities([]);
-    setMemberCommunities([]);
-    setFollowingUsers([]);
-    setDiscoverableUsers([]);
-    setRecommendedUsers([]);
-    setRecommendedCommunities([]);
-    setSelectedCommunityId(null);
-    setSelectedProfileUser(null);
-    setActiveWall("welcome");
-    setUserAvatarUrl("");
-    setAvatarVersion(0);
-    setNotifications([]);
-    setIsNotificationsOpen(false);
-    resetRegistration();
+    resetSessionState();
   }
 
   function handleOpenUserProfile(targetUser) {
@@ -646,7 +656,9 @@ export default function App() {
       );
     }
 
-    setCommunities((prev) => [created, ...prev]);
+    setCommunities((prev) =>
+      prev.some((c) => c.id === created.id) ? prev : [created, ...prev]
+    );
     setMemberCommunities((prev) =>
       prev.some((item) => item.id === created.id) ? prev : [created, ...prev]
     );

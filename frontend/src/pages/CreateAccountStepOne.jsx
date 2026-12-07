@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import '../styles/CreateAccount.css';
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -85,15 +85,17 @@ export default function CreateAccountStepOne({
     email: initialData.email || '',
   });
   const [localError, setLocalError] = useState('');
-  const previewUrl = useMemo(
-    () => (formData.avatarFile ? URL.createObjectURL(formData.avatarFile) : ''),
-    [formData.avatarFile]
-  );
+  const [previewUrl, setPreviewUrl] = useState('');
 
   useEffect(() => {
-    if (!previewUrl) return;
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+    if (!formData.avatarFile) {
+      setPreviewUrl('');
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(formData.avatarFile);
+    setPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [formData.avatarFile]);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0] || null;

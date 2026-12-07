@@ -108,11 +108,15 @@ async def leave_community(
             where={"id": membership.id},
             data={"deleted_at": now},
         )
-        new_count = max(0, community.user_count - 1)
-        await tx.community.update(
+        updated_comm = await tx.community.update(
             where={"id": comm_id},
-            data={"user_count": new_count},
+            data={"user_count": {"decrement": 1}},
         )
+        if updated_comm is not None and updated_comm.user_count < 0:
+            await tx.community.update(
+                where={"id": comm_id},
+                data={"user_count": 0},
+            )
 
     await mq_manager.publish_room_member_left(room_id=comm_id, user_id=user_id)
     await mq_manager.publish_audit(

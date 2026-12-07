@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api/client.js';
 import { formatHandleLabel, getInitialLetter } from '../components/DefaultMedia.jsx';
 import { MAX_COMMUNITY_MEDIA_RAW_BYTES, fileToBase64 } from '../utils/media.js';
@@ -13,12 +13,17 @@ function MediaFilePicker({
   variant = 'profile',
 }) {
   const inputRef = useRef(null);
-  const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file]);
+  const [previewUrl, setPreviewUrl] = useState('');
 
   useEffect(() => {
-    if (!previewUrl) return;
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+    if (!file) {
+      setPreviewUrl('');
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    setPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
 
   return (
     <div className={`wf-media-picker wf-media-${variant}`}>

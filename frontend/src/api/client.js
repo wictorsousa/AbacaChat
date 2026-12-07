@@ -72,7 +72,9 @@ export async function apiRequest(path, options = {}) {
       data?.message ||
       data?.error ||
       `Erro HTTP ${response.status}`;
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const err = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    err.status = response.status;
+    throw err;
   }
 
   return data;
@@ -93,6 +95,15 @@ export async function apiFetchBlobUrl(path, options = {}) {
   });
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      storedToken &&
+      !tokenOverride &&
+      typeof window !== "undefined"
+    ) {
+      clearSession();
+      window.dispatchEvent(new CustomEvent("abacachat:unauthorized"));
+    }
     return null;
   }
 

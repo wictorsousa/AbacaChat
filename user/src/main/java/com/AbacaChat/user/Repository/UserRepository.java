@@ -16,6 +16,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findBySlug(String slug);
 
+    boolean existsBySlug(String slug);
+
+    @Query(value = "SELECT COUNT(*) > 0 FROM users WHERE LOWER(email) = LOWER(:email) OR LOWER(handle) = LOWER(:handle)", nativeQuery = true)
+    boolean existsAnyByEmailOrHandle(@Param("email") String email, @Param("handle") String handle);
+
     boolean existsByEmailOrHandle(String email, String handle);
 
     @Query("""

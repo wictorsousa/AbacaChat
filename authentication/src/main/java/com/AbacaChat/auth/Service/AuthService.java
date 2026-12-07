@@ -43,16 +43,21 @@ public class AuthService {
 
         VerifiedUserResponse createdUser = userClient.createUser(request);
 
-        AuthCredential credential = AuthCredential.builder()
-                .userId(createdUser.id())
-                .nickname(createdUser.nickname())
-                .handle(createdUser.handle())
-                .email(createdUser.email())
-                .passwordHash(passwordEncoder.encode(request.password()))
-                .active(true)
-                .build();
+        try {
+            AuthCredential credential = AuthCredential.builder()
+                    .userId(createdUser.id())
+                    .nickname(createdUser.nickname())
+                    .handle(createdUser.handle())
+                    .email(createdUser.email())
+                    .passwordHash(passwordEncoder.encode(request.password()))
+                    .active(true)
+                    .build();
 
-        credentialRepository.save(credential);
+            credentialRepository.save(credential);
+        } catch (RuntimeException ex) {
+            userClient.deleteUserCompensating(createdUser.id());
+            throw ex;
+        }
 
         String token = jwtService.generateToken(createdUser);
 

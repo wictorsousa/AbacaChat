@@ -111,8 +111,8 @@ class GatewayClient:
                     return raw.decode("utf-8", errors="replace")
             except urllib.error.HTTPError as exc:
                 raw_err = exc.read().decode("utf-8", errors="replace")
-                if exc.code == 429 and attempt < 3:
-                    retry_after = float(exc.headers.get("Retry-After") or "2")
+                if exc.code in (429, 502, 503, 504) and attempt < 4:
+                    retry_after = float(exc.headers.get("Retry-After") or "1.5")
                     time.sleep(min(retry_after, 10.0))
                     continue
                 detail = raw_err

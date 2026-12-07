@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MAX_MESSAGE_FILE_RAW_BYTES,
+  base64ToBlobUrl,
   base64ToDownloadHref,
   base64ToImageSrc,
   getDownloadFilename,
@@ -17,15 +18,17 @@ export function AttachmentPicker({
   buttonLabel = '+ Imagem / PDF',
 }) {
   const inputRef = useRef(null);
-  const previewUrl = useMemo(() => {
-    if (!file || !file.type?.startsWith('image/')) return '';
-    return URL.createObjectURL(file);
-  }, [file]);
+  const [previewUrl, setPreviewUrl] = useState('');
 
   useEffect(() => {
-    if (!previewUrl) return;
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
+    if (!file || !file.type?.startsWith('image/')) {
+      setPreviewUrl('');
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    setPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
 
   function handleChange(e) {
     const picked = e.target.files?.[0] || null;
@@ -83,9 +86,24 @@ export function AttachmentPicker({
 }
 
 export function AttachmentPreview({ files }) {
+  const isImage = Boolean(files && isImageBase64(files));
+  const [blobHref, setBlobHref] = useState('');
+
+  useEffect(() => {
+    if (!files || isImage) {
+      setBlobHref('');
+      return undefined;
+    }
+    const objectUrl = base64ToBlobUrl(files);
+    setBlobHref(objectUrl);
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [files, isImage]);
+
   if (!files) return null;
 
-  if (isImageBase64(files)) {
+  if (isImage) {
     return (
       <div className="wf-attachment-box">
         <img
@@ -97,7 +115,7 @@ export function AttachmentPreview({ files }) {
     );
   }
 
-  const href = base64ToDownloadHref(files);
+  const href = blobHref || base64ToDownloadHref(files);
   const filename = getDownloadFilename(files);
 
   if (isPdfBase64(files)) {

@@ -27,4 +27,12 @@ public class GlobalExceptionHandler {
             "error", ex.getMessage()
         ));
     }
+
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<Map<String, String>> handleForbidden(SecurityException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+            "timestamp", LocalDateTime.now().toString(),
+            "error", ex.getMessage()
+        ));
+    }
 }

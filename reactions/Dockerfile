@@ -9,4 +9,4 @@ COPY ./app ./app
 
 EXPOSE 8087
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8087"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${REACTIONS_SERVER_PORT:-8087}"]

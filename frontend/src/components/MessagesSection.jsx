@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client.js';
 import { fileToBase64 } from '../utils/media.js';
 import { AttachmentPicker, AttachmentPreview } from './AttachmentBlock.jsx';
@@ -23,6 +23,12 @@ function MessageItem({
 }) {
   const [revealSensitive, setRevealSensitive] = useState(!msg.sensitive_content);
   const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (msg.sensitive_content) {
+      setRevealSensitive(false);
+    }
+  }, [msg.sensitive_content]);
   const [editContent, setEditContent] = useState(msg.content);
   const [editSensitive, setEditSensitive] = useState(Boolean(msg.sensitive_content));
   const [busy, setBusy] = useState(false);
@@ -229,23 +235,35 @@ export default function MessagesSection({
   const [attachmentFile, setAttachmentFile] = useState(null);
   const [replyTo, setReplyTo] = useState(null);
   const [sending, setSending] = useState(false);
+  const mountedRef = useRef(true);
+  const reqIdRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadMessages = useCallback(async ({ silent = false } = {}) => {
+    const reqId = ++reqIdRef.current;
     if (!silent) {
       setLoading(true);
       setError('');
     }
     try {
       const list = await apiRequest(`/kernel/posts/${postId}/messages?take=100`);
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       const items = Array.isArray(list) ? list : [];
       setMessages(items);
       ensureUsersLoaded?.(items.map((m) => m.author_id));
     } catch (err) {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       if (!silent) {
         setError(err.message || 'Erro ao carregar mensagens.');
       }
     } finally {
-      if (!silent) {
+      if (!silent && mountedRef.current && reqId === reqIdRef.current) {
         setLoading(false);
       }
     }
@@ -293,7 +311,9 @@ export default function MessagesSection({
           reply_to_id: replyTo ? replyTo.id : null,
         }),
       });
-      setMessages((prev) => [...prev, created]);
+      setMessages((prev) =>
+        prev.some((m) => m.id === created.id) ? prev : [...prev, created]
+      );
       setContent('');
       setSensitiveContent(false);
       setAttachmentFile(null);
@@ -310,7 +330,7 @@ export default function MessagesSection({
     <div className="wf-messages-section">
       <div className="wf-messages-header">
         <strong>MENSAGENS ({messages.length})</strong>
-        <button type="button" className="wf-mini-btn" onClick={loadMessages}>
+        <button type="button" className="wf-mini-btn" onClick={() => loadMessages()}>
           Atualizar
         </button>
       </div>

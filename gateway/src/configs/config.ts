@@ -6,7 +6,7 @@ dotenv.config();
 export const config: Config = {
     GATEWAY_PORT: parseInt(process.env.GATEWAY_PORT as string) || 3030,
     KERNEL_MODULE_URL: process.env.KERNEL_MODULE_URL as string || "http://localhost:3031",
-    USER_MODULE_URL: process.env.USER_MODULE_URL as string || "http://localhost:3032",
+    USER_MODULE_URL: process.env.USER_MODULE_URL as string || "http://localhost:3032/users",
     AUDIT_MODULE_URL: process.env.AUDIT_MODULE_URL as string || "http://localhost:3037",
     RECOMANDATION_MODULE_URL: process.env.RECOMANDATION_MODULE_URL as string || "http://localhost:3033",
     NOTIFICATION_MODULE_URL: process.env.NOTIFICATION_MODULE_URL as string || "http://localhost:3034",

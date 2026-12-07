@@ -232,6 +232,7 @@ export default function CommunityWall({
   const requestedAvatarsRef = useRef(new Set(currentUser?.id ? [currentUser.id] : []));
   const memberAvatarsRef = useRef({});
   const mountedRef = useRef(true);
+  const communityReqIdRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -254,7 +255,10 @@ export default function CommunityWall({
         missing.map((id) =>
           apiRequest(`/user/${id}`)
             .then((u) => [id, u])
-            .catch(() => [id, null])
+            .catch(() => {
+              requestedUsersRef.current.delete(id);
+              return [id, null];
+            })
         )
       ).then((entries) => {
         if (!mountedRef.current) return;
@@ -287,7 +291,9 @@ export default function CommunityWall({
             memberAvatarsRef.current[id] = url;
             setMemberAvatars((prev) => ({ ...prev, [id]: url }));
           })
-          .catch(() => {});
+          .catch(() => {
+            requestedAvatarsRef.current.delete(id);
+          });
       });
     }
   }, [currentUser?.id]);
@@ -343,6 +349,7 @@ export default function CommunityWall({
   );
 
   const loadCommunityData = useCallback(async () => {
+    const reqId = ++communityReqIdRef.current;
     setLoading(true);
     setError('');
     try {
@@ -351,6 +358,8 @@ export default function CommunityWall({
         apiRequest(`/kernel/communities/${community.id}/members?take=100`),
         apiRequest(`/topics/communities/${community.id}/topics`).catch(() => []),
       ]);
+      if (!mountedRef.current || reqId !== communityReqIdRef.current) return;
+
       const nextPosts = Array.isArray(postsData) ? postsData : [];
       const nextMembers = Array.isArray(membersData) ? membersData : [];
       const nextTopics = Array.isArray(topicsData) ? topicsData : [];
@@ -371,6 +380,7 @@ export default function CommunityWall({
           `/reactions/summary?target_type=POST&target_ids=${encodeURIComponent(idsParam)}`
         )
           .then((summaries) => {
+            if (!mountedRef.current || reqId !== communityReqIdRef.current) return;
             if (!Array.isArray(summaries)) return;
             const byId = {};
             summaries.forEach((s) => {
@@ -383,9 +393,12 @@ export default function CommunityWall({
         setReactionSummaries({});
       }
     } catch (err) {
+      if (!mountedRef.current || reqId !== communityReqIdRef.current) return;
       setError(err.message || 'Não foi possível carregar dados da comunidade.');
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === communityReqIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [community.id, community.owner_id, ensureUsersLoaded]);
 
@@ -529,7 +542,11 @@ export default function CommunityWall({
         `/kernel/communities/${community.id}/join`,
         { method: 'POST' }
       );
-      setMembers((prev) => [...prev, membership]);
+      setMembers((prev) =>
+        prev.some((m) => m.id === membership.id || m.user_id === membership.user_id)
+          ? prev
+          : [...prev, membership]
+      );
       onCommunityUpdated?.({
         ...community,
         user_count: (community.user_count || 0) + 1,
@@ -666,7 +683,9 @@ export default function CommunityWall({
             communityId={community.id}
             onCancel={() => setShowNewPost(false)}
             onCreated={(created) => {
-              setPosts((prev) => [created, ...prev]);
+              setPosts((prev) =>
+                prev.some((p) => p.id === created.id) ? prev : [created, ...prev]
+              );
               setShowNewPost(false);
             }}
           />

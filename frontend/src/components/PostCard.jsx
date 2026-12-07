@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../api/client.js';
 import { fileToBase64 } from '../utils/media.js';
 import { AttachmentPicker, AttachmentPreview } from './AttachmentBlock.jsx';
@@ -32,6 +32,12 @@ export default function PostCard({
   const [removeExistingFile, setRemoveExistingFile] = useState(false);
   const [editError, setEditError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (post.sensitive_content) {
+      setRevealSensitive(false);
+    }
+  }, [post.sensitive_content]);
 
   const isAuthor = post.author_id === currentUserId;
   const canDelete = isAuthor || communityOwnerId === currentUserId;
@@ -85,6 +91,7 @@ export default function PostCard({
 
   async function handleToggleComments() {
     if (!isAuthor || busy) return;
+    setEditError('');
     setBusy(true);
     try {
       const updated = await apiRequest(`/kernel/posts/${post.id}`, {
@@ -92,6 +99,8 @@ export default function PostCard({
         body: JSON.stringify({ comment_enabled: !post.comment_enabled }),
       });
       onPostUpdated?.(updated);
+    } catch (err) {
+      setEditError(err.message || 'Não foi possível alterar os comentários do post.');
     } finally {
       setBusy(false);
     }
@@ -99,10 +108,13 @@ export default function PostCard({
 
   async function handleDelete() {
     if (!canDelete || busy) return;
+    setEditError('');
     setBusy(true);
     try {
       await apiRequest(`/kernel/posts/${post.id}`, { method: 'DELETE' });
       onPostDeleted?.(post.id);
+    } catch (err) {
+      setEditError(err.message || 'Não foi possível excluir o post.');
     } finally {
       setBusy(false);
     }

@@ -23,6 +23,10 @@ public interface FollowingRepository extends JpaRepository<Following, UUID> {
     @Query(value = "UPDATE followings SET deleted_at = NULL, notify = :notify, updated_at = NOW() WHERE id = :id", nativeQuery = true)
     void restoreFollowing(@Param("id") UUID id, @Param("notify") boolean notify);
 
+    @Modifying
+    @Query(value = "UPDATE followings SET deleted_at = NOW(), updated_at = NOW() WHERE (follower_id = :userId OR following_id = :userId) AND deleted_at IS NULL", nativeQuery = true)
+    void softDeleteAllByUserId(@Param("userId") UUID userId);
+
     List<Following> findAllByFollowerId(UUID followerId);
 
     List<Following> findAllByFollowingId(UUID followingId);

@@ -3,7 +3,7 @@ import json
 import logging
 import aio_pika
 from datetime import datetime, timezone
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, update
 
 from app.config import settings
 from app.database import AsyncSessionLocal
@@ -275,6 +275,26 @@ class RecommendationMQ:
                 room_id = str(data.get("roomId") or "")
                 user_id = str(data.get("userId") or "")
                 await self._remove_room_member(session, room_id, user_id)
+
+            elif event_type == "ROOM_UPDATED":
+                room_id = str(data.get("roomId") or data.get("entityId") or "")
+                room_name = data.get("roomName") or data.get("nickname")
+                if room_id and room_name:
+                    await session.execute(
+                        update(RecRoomMemberDB)
+                        .where(RecRoomMemberDB.room_id == room_id)
+                        .values(room_name=room_name)
+                    )
+
+            elif event_type == "ROOM_DELETED":
+                room_id = str(data.get("roomId") or data.get("entityId") or "")
+                if room_id:
+                    await session.execute(
+                        delete(RecRoomMemberDB).where(RecRoomMemberDB.room_id == room_id)
+                    )
+                    await session.execute(
+                        delete(RecCommunityTopicDB).where(RecCommunityTopicDB.room_id == room_id)
+                    )
 
             elif event_type == "COMMUNITY_TOPIC_ADDED":
                 room_id = str(data.get("communityId") or data.get("roomId") or "")

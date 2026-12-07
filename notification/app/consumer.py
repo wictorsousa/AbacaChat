@@ -1,4 +1,6 @@
+import asyncio
 import json
+import logging
 import aio_pika
 from sqlalchemy import select, delete
 from app.config import settings
@@ -6,14 +8,30 @@ from app.database import AsyncSessionLocal
 from app.models import NotificationDB, NoteSubscriptionDB, UserFollowerDB, RoomMemberDB
 from app.realtime import realtime_publisher
 
+logger = logging.getLogger(__name__)
+
 
 class NotificationConsumer:
     def __init__(self):
         self.connection = None
         self.channel = None
 
-    async def connect(self):
-        self.connection = await aio_pika.connect_robust(settings.rabbitmq_url)
+    async def connect(self, retries: int = 10, delay_seconds: float = 2.0):
+        for attempt in range(1, retries + 1):
+            try:
+                self.connection = await aio_pika.connect_robust(settings.rabbitmq_url)
+                break
+            except Exception as exc:
+                if attempt == retries:
+                    raise
+                logger.warning(
+                    "RabbitMQ ainda indisponível (tentativa %d/%d): %s. Aguardando %.1fs...",
+                    attempt,
+                    retries,
+                    exc,
+                    delay_seconds,
+                )
+                await asyncio.sleep(delay_seconds)
         self.channel = await self.connection.channel()
 
         events_exchange = await self.channel.declare_exchange(
@@ -220,9 +238,19 @@ class NotificationConsumer:
                     payload={"roomId": room_id, "creatorId": creator_id},
                 )
 
-    # 6. Entrada / Saída de Usuário em Grupo ou Comunidade
+    # 6. Entrada / Saída de Usuário em Grupo ou Comunidade (e remoção da comunidade)
     async def handle_room_membership(self, event: str, data: dict):
-        room_id = data.get("roomId")
+        room_id = data.get("roomId") or data.get("entityId")
+        if event == "ROOM_DELETED":
+            if not room_id:
+                return
+            async with AsyncSessionLocal() as session:
+                await session.execute(
+                    delete(RoomMemberDB).where(RoomMemberDB.room_id == room_id)
+                )
+                await session.commit()
+            return
+
         user_id = data.get("userId")
         if not room_id or not user_id:
             return
@@ -317,27 +345,30 @@ class NotificationConsumer:
         async with queue.iterator() as queue_iter:
             async for message in queue_iter:
                 async with message.process():
-                    data = json.loads(message.body.decode())
-                    event = data.get("event")
+                    try:
+                        data = json.loads(message.body.decode())
+                        event = data.get("event")
 
-                    if event == "NOTE_CREATED":
-                        await self.handle_note_created(data)
-                    elif event == "MESSAGE_CREATED":
-                        await self.handle_chat_message(data)
-                    elif event == "MESSAGE_REACTED":
-                        await self.handle_message_reacted(data)
-                    elif event == "ROOM_CREATED":
-                        await self.handle_room_created(data)
-                    elif event in ("ROOM_MEMBER_JOINED", "ROOM_MEMBER_LEFT"):
-                        await self.handle_room_membership(event, data)
-                    elif event == "USER_FOLLOWED":
-                        await self.handle_user_followed(data)
-                    elif event == "USER_UNFOLLOWED":
-                        await self.handle_user_unfollowed(data)
-                    elif event == "RECOMMENDATION_CREATED":
-                        await self.handle_recommendation_created(data)
-                    elif event == "NOTE_REACTED":
-                        await self.handle_note_reacted(data)
+                        if event == "NOTE_CREATED":
+                            await self.handle_note_created(data)
+                        elif event == "MESSAGE_CREATED":
+                            await self.handle_chat_message(data)
+                        elif event == "MESSAGE_REACTED":
+                            await self.handle_message_reacted(data)
+                        elif event == "ROOM_CREATED":
+                            await self.handle_room_created(data)
+                        elif event in ("ROOM_MEMBER_JOINED", "ROOM_MEMBER_LEFT", "ROOM_DELETED"):
+                            await self.handle_room_membership(event, data)
+                        elif event == "USER_FOLLOWED":
+                            await self.handle_user_followed(data)
+                        elif event == "USER_UNFOLLOWED":
+                            await self.handle_user_unfollowed(data)
+                        elif event == "RECOMMENDATION_CREATED":
+                            await self.handle_recommendation_created(data)
+                        elif event == "NOTE_REACTED":
+                            await self.handle_note_reacted(data)
+                    except Exception as exc:
+                        logger.warning("Erro ao processar evento de notificação: %s", exc)
 
     async def close(self):
         if self.connection:

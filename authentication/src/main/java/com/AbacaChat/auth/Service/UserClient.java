@@ -1,5 +1,7 @@
 package com.AbacaChat.auth.Service;
 
+import java.util.UUID;
+
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -11,7 +13,9 @@ import com.AbacaChat.auth.DTO.VerifiedUserResponse;
 import com.AbacaChat.auth.Exception.UpstreamServiceException;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class UserClient {
@@ -35,6 +39,21 @@ public class UserClient {
             throw new IllegalArgumentException("Email ou handle já em uso ou dados inválidos.");
         } catch (RestClientException ex) {
             throw new UpstreamServiceException("Erro ao comunicar com o user-service.", ex);
+        }
+    }
+
+    public void deleteUserCompensating(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        try {
+            userServiceRestClient.delete()
+                    .uri("/users/{id}", userId)
+                    .header("X-User-Id", userId.toString())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException ex) {
+            log.warn("Falha na compensação ao remover usuário órfão {}: {}", userId, ex.getMessage());
         }
     }
 }

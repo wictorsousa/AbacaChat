@@ -510,29 +510,63 @@ export default function SettingsWall({
     const toRemove = savedInterestIds.filter((id) => !selectedInterestIds.includes(id));
 
     try {
-      await Promise.all([
-        ...toAdd.map((topicId) =>
+      const addResults = await Promise.allSettled(
+        toAdd.map((topicId) =>
           apiRequest(`/topics/me/interests/${encodeURIComponent(topicId)}`, {
             method: 'POST',
-          }).catch((err) => {
-            if (/já existe/i.test(err.message)) return null;
-            throw err;
           })
-        ),
-        ...toRemove.map((topicId) =>
+            .then(() => ({ topicId, ok: true }))
+            .catch((err) => {
+              if (err?.status === 409 || /já existe/i.test(err.message)) {
+                return { topicId, ok: true };
+              }
+              return { topicId, ok: false, error: err };
+            })
+        )
+      );
+
+      const removeResults = await Promise.allSettled(
+        toRemove.map((topicId) =>
           apiRequest(`/topics/me/interests/${encodeURIComponent(topicId)}`, {
             method: 'DELETE',
-          }).catch((err) => {
-            if (/não encontrado/i.test(err.message)) return null;
-            throw err;
           })
-        ),
-      ]);
+            .then(() => ({ topicId, ok: true }))
+            .catch((err) => {
+              if (err?.status === 404 || /não encontrado/i.test(err.message)) {
+                return { topicId, ok: true };
+              }
+              return { topicId, ok: false, error: err };
+            })
+        )
+      );
 
-      setSavedInterestIds([...selectedInterestIds]);
-      setInterestsStatus('Interesses atualizados com sucesso.');
-    } catch (err) {
-      setInterestsError(err.message || 'Não foi possível atualizar os interesses.');
+      const succeededAdds = new Set(
+        addResults
+          .filter((r) => r.status === 'fulfilled' && r.value.ok)
+          .map((r) => r.value.topicId)
+      );
+      const succeededRemoves = new Set(
+        removeResults
+          .filter((r) => r.status === 'fulfilled' && r.value.ok)
+          .map((r) => r.value.topicId)
+      );
+
+      const nextSaved = [
+        ...savedInterestIds.filter((id) => !succeededRemoves.has(id)),
+        ...Array.from(succeededAdds).filter((id) => !savedInterestIds.includes(id)),
+      ];
+      setSavedInterestIds(nextSaved);
+
+      const failedItem = [...addResults, ...removeResults].find(
+        (r) => r.status === 'rejected' || !r.value.ok
+      );
+      if (failedItem) {
+        const err =
+          failedItem.status === 'rejected' ? failedItem.reason : failedItem.value.error;
+        setInterestsError(err?.message || 'Alguns interesses não puderam ser salvos.');
+      } else {
+        setInterestsStatus('Interesses atualizados com sucesso.');
+      }
     } finally {
       setSavingInterests(false);
     }

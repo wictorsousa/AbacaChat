@@ -52,6 +52,7 @@ class ReactionsMQ:
                 await queue.bind(self.events_exchange, routing_key="chat.room.created")
                 await queue.bind(self.audit_exchange, routing_key="audit.kernel.#")
                 await queue.bind(self.audit_exchange, routing_key="audit.note.#")
+                await queue.bind(self.audit_exchange, routing_key="audit.topics.#")
 
                 logger.info("Reactions conectado ao RabbitMQ.")
                 return
@@ -116,6 +117,12 @@ class ReactionsMQ:
 
     async def handle_event(self, data: dict[str, Any]) -> None:
         event_type = data.get("event") or data.get("action")
+        if not event_type and "noteId" in data:
+            # Payload do delay queue de expiração de notas: {"noteId": ..., "userId": ...}
+            async with AsyncSessionLocal() as session:
+                await self._mark_deleted(session, "NOTE", str(data.get("noteId") or ""))
+                await session.commit()
+            return
         if not event_type:
             return
 
@@ -159,15 +166,14 @@ class ReactionsMQ:
             elif event_type in ("NOTE_EXPIRED", "NOTE_DELETED"):
                 note_id = str(data.get("noteId") or data.get("entityId") or "")
                 await self._mark_deleted(session, "NOTE", note_id)
-            elif "noteId" in data and "event" not in data and "action" not in data:
-                # Payload do delay queue de expiração de notas: {"noteId": ..., "userId": ...}
-                await self._mark_deleted(session, "NOTE", str(data.get("noteId") or ""))
             elif event_type == "POST_DELETED":
                 await self._mark_deleted(session, "POST", str(data.get("entityId") or ""))
             elif event_type == "MESSAGE_DELETED":
                 await self._mark_deleted(session, "MESSAGE", str(data.get("entityId") or ""))
             elif event_type == "COMMUNITY_DELETED":
                 await self._mark_deleted(session, "COMMUNITY", str(data.get("entityId") or ""))
+            elif event_type == "TOPIC_DELETED":
+                await self._mark_deleted(session, "TOPIC", str(data.get("entityId") or data.get("topicId") or ""))
 
             await session.commit()
 

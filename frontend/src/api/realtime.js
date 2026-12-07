@@ -1,4 +1,4 @@
-import { API_URL } from "./client.js";
+import { API_URL, clearSession } from "./client.js";
 
 const listeners = new Set();
 
@@ -72,6 +72,10 @@ export function startRealtimeStream(token) {
 
       if (!response.ok || !response.body) {
         if (response.status === 401 || response.status === 403) {
+          if (response.status === 401 && typeof window !== "undefined") {
+            clearSession();
+            window.dispatchEvent(new CustomEvent("abacachat:unauthorized"));
+          }
           return;
         }
         throw new Error(`HTTP ${response.status}`);
@@ -82,16 +86,25 @@ export function startRealtimeStream(token) {
       const decoder = new TextDecoder("utf-8");
       let buffer = "";
 
-      while (!stopped) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      try {
+        while (!stopped) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
 
-        const blocks = buffer.split(/\r?\n\r?\n/);
-        buffer = blocks.pop() ?? "";
-        for (const block of blocks) {
-          dispatchSseBlock(block);
+          const blocks = buffer.split(/\r?\n\r?\n/);
+          buffer = blocks.pop() ?? "";
+          for (const block of blocks) {
+            dispatchSseBlock(block);
+          }
         }
+      } finally {
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignora erro ao cancelar reader encerrado
+        }
+        reader.releaseLock();
       }
     } catch (err) {
       if (stopped || err?.name === "AbortError") return;

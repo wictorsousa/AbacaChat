@@ -30,8 +30,8 @@ public record UserResponse(
                 user.getGender(),
                 user.getPronouns(),
                 user.getSlug(),
-                "/users/" + user.getId() + "/profile",
-                "/users/" + user.getId() + "/banner",
+                "/users/profile/" + user.getId(),
+                "/users/banner/" + user.getId(),
                 user.getCreatedAt(),
                 user.getUpdatedAt());
     }

@@ -80,6 +80,7 @@ export default function ProfileWall({
 
   const mediaUrlsRef = useRef({ avatar: '', banner: '' });
   const mountedRef = useRef(true);
+  const profileReqIdRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -105,6 +106,7 @@ export default function ProfileWall({
   }, []);
 
   const loadProfileData = useCallback(async () => {
+    const reqId = ++profileReqIdRef.current;
     setLoading(true);
     setNotesLoading(true);
     setError('');
@@ -121,9 +123,7 @@ export default function ProfileWall({
       setFollowing([]);
       setInterests([]);
       setNotes([]);
-      setUserCommunities(
-        communities.filter((c) => c.owner_id === profileUserId)
-      );
+      setUserCommunities([]);
       setLoading(false);
       setNotesLoading(false);
       return;
@@ -138,7 +138,7 @@ export default function ProfileWall({
         followersData,
         followingData,
         interestsData,
-        fetchedCommunities,
+        memberCommunitiesData,
         notesData,
       ] = await Promise.all([
         apiRequest(`/user/${profileUserId}`).catch(() => null),
@@ -153,32 +153,15 @@ export default function ProfileWall({
             ? '/topics/me/interests'
             : `/topics/users/${profileUserId}/interests`
         ).catch(() => []),
-        apiRequest('/kernel/communities?take=100').catch(() => communities),
+        apiRequest(
+          `/kernel/communities?member_id=${encodeURIComponent(profileUserId)}&take=100`
+        ).catch(() => []),
         apiRequest(
           `/user-notes/?author_id=${encodeURIComponent(profileUserId)}`
         ).catch(() => []),
       ]);
 
-      const allCommunities = Array.isArray(fetchedCommunities)
-        ? fetchedCommunities
-        : communities;
-
-      const memberChecks = await Promise.all(
-        allCommunities.map(async (comm) => {
-          if (comm.owner_id === profileUserId) {
-            return { community: comm, isMember: true };
-          }
-          const membersList = await apiRequest(
-            `/kernel/communities/${comm.id}/members?take=100`
-          ).catch(() => []);
-          const memberMatch =
-            Array.isArray(membersList) &&
-            membersList.some((m) => m.user_id === profileUserId);
-          return { community: comm, isMember: memberMatch };
-        })
-      );
-
-      if (!mountedRef.current) {
+      if (!mountedRef.current || reqId !== profileReqIdRef.current) {
         if (fetchedAvatarUrl) URL.revokeObjectURL(fetchedAvatarUrl);
         if (fetchedBannerUrl) URL.revokeObjectURL(fetchedBannerUrl);
         return;
@@ -195,23 +178,21 @@ export default function ProfileWall({
       setInterests(Array.isArray(interestsData) ? interestsData : []);
       setNotes(Array.isArray(notesData) ? notesData : []);
       setUserCommunities(
-        memberChecks.filter((entry) => entry.isMember).map((entry) => entry.community)
+        Array.isArray(memberCommunitiesData) ? memberCommunitiesData : []
       );
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || reqId !== profileReqIdRef.current) return;
       setError(err.message || 'Não foi possível carregar dados do perfil.');
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && reqId === profileReqIdRef.current) {
         setLoading(false);
         setNotesLoading(false);
       }
     }
   }, [
-    communities,
     isOwnProfile,
     profileUserId,
     setTrackedMediaUrl,
-    targetUser,
   ]);
 
   useEffect(() => {
