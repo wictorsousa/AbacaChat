@@ -245,6 +245,29 @@ class ReactionsMQ:
             },
         )
 
+    async def publish_reaction_changed(
+        self,
+        *,
+        action: str,
+        target_type: str,
+        target_id: str,
+        actor_id: str,
+        reaction: str | None = None,
+    ) -> None:
+        await self._publish(
+            self.events_exchange,
+            "reaction.changed",
+            {
+                "event": "REACTION_CHANGED",
+                "action": action,
+                "targetType": target_type,
+                "targetId": target_id,
+                "actorId": actor_id,
+                "reaction": reaction,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+
     async def publish_audit(
         self,
         *,

@@ -199,6 +199,13 @@ async def _upsert_reaction(
                 emoji=payload.reaction,
             )
 
+    await mq_manager.publish_reaction_changed(
+        action="SET",
+        target_type=target_type,
+        target_id=target_id_str,
+        actor_id=user.id,
+        reaction=payload.reaction,
+    )
     await mq_manager.publish_audit(
         action="REACTION_SET",
         target_type=target_type,
@@ -258,6 +265,13 @@ async def remove_reaction(
     await db.execute(delete(ReactionDB).where(ReactionDB.id == existing.id))
     await db.commit()
 
+    await mq_manager.publish_reaction_changed(
+        action="REMOVED",
+        target_type=target_type,
+        target_id=target_id_str,
+        actor_id=user.id,
+        reaction=existing.reaction,
+    )
     await mq_manager.publish_audit(
         action="REACTION_REMOVED",
         target_type=target_type,

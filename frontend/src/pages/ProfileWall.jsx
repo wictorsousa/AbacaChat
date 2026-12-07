@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetchBlobUrl, apiRequest } from '../api/client.js';
 import { base64ToImageSrc } from '../utils/media.js';
 import { HandleBanner, ProfileAvatar } from '../components/DefaultMedia.jsx';
+import ReactionBar from '../components/ReactionBar.jsx';
+import { useRealtimeSubscription } from '../hooks/useRealtimeSubscription.js';
 import '../styles/CommunityWall.css';
 
 const GENDER_LABELS = {
@@ -27,15 +29,26 @@ function isUuid(value) {
   return UUID_REGEX.test(String(value || ''));
 }
 
+function formatRemainingTime(expiresAt) {
+  if (!expiresAt) return '';
+  const diffMs = new Date(expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return 'expirada';
+  const totalMinutes = Math.floor(diffMs / 60000);
+  if (totalMinutes < 1) return 'expira em menos de 1 min';
+  if (totalMinutes < 60) return `expira em ${totalMinutes} min`;
+  const totalHours = Math.floor(totalMinutes / 60);
+  if (totalHours < 24) return `expira em ${totalHours}h`;
+  const days = Math.floor(totalHours / 24);
+  return `expira em ${days}d`;
+}
+
 export default function ProfileWall({
   user = null,
   currentUser = null,
   currentUserAvatarUrl = '',
   communities = [],
   onSelectCommunity,
-  onOpenCreateCommunity,
-  onOpenSettings,
-  onUserUpdated,
+  onFollowChanged,
 }) {
   const targetUser = user || currentUser;
   const profileUserId = targetUser?.id || '';
@@ -57,11 +70,13 @@ export default function ProfileWall({
   const [leavingCommunityId, setLeavingCommunityId] = useState('');
   const [localFollowingVisitor, setLocalFollowingVisitor] = useState(false);
 
-  const [editingBio, setEditingBio] = useState(false);
-  const [editNickname, setEditNickname] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [savingBio, setSavingBio] = useState(false);
-  const [bioError, setBioError] = useState('');
+  const [notes, setNotes] = useState([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [noteComposerOpen, setNoteComposerOpen] = useState(false);
+  const [noteContent, setNoteContent] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteError, setNoteError] = useState('');
+  const [deletingNoteId, setDeletingNoteId] = useState('');
 
   const mediaUrlsRef = useRef({ avatar: '', banner: '' });
   const mountedRef = useRef(true);
@@ -91,8 +106,11 @@ export default function ProfileWall({
 
   const loadProfileData = useCallback(async () => {
     setLoading(true);
+    setNotesLoading(true);
     setError('');
-    setEditingBio(false);
+    setNoteComposerOpen(false);
+    setNoteContent('');
+    setNoteError('');
     setLocalFollowingVisitor(false);
     setProfileDetails(targetUser || null);
 
@@ -102,10 +120,12 @@ export default function ProfileWall({
       setFollowers([]);
       setFollowing([]);
       setInterests([]);
+      setNotes([]);
       setUserCommunities(
         communities.filter((c) => c.owner_id === profileUserId)
       );
       setLoading(false);
+      setNotesLoading(false);
       return;
     }
 
@@ -119,6 +139,7 @@ export default function ProfileWall({
         followingData,
         interestsData,
         fetchedCommunities,
+        notesData,
       ] = await Promise.all([
         apiRequest(`/user/${profileUserId}`).catch(() => null),
         isOwnProfile
@@ -133,6 +154,9 @@ export default function ProfileWall({
             : `/topics/users/${profileUserId}/interests`
         ).catch(() => []),
         apiRequest('/kernel/communities?take=100').catch(() => communities),
+        apiRequest(
+          `/user-notes/?author_id=${encodeURIComponent(profileUserId)}`
+        ).catch(() => []),
       ]);
 
       const allCommunities = Array.isArray(fetchedCommunities)
@@ -169,6 +193,7 @@ export default function ProfileWall({
       setFollowers(Array.isArray(followersData) ? followersData : []);
       setFollowing(Array.isArray(followingData) ? followingData : []);
       setInterests(Array.isArray(interestsData) ? interestsData : []);
+      setNotes(Array.isArray(notesData) ? notesData : []);
       setUserCommunities(
         memberChecks.filter((entry) => entry.isMember).map((entry) => entry.community)
       );
@@ -176,7 +201,10 @@ export default function ProfileWall({
       if (!mountedRef.current) return;
       setError(err.message || 'Não foi possível carregar dados do perfil.');
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+        setNotesLoading(false);
+      }
     }
   }, [
     communities,
@@ -189,6 +217,123 @@ export default function ProfileWall({
   useEffect(() => {
     loadProfileData();
   }, [loadProfileData]);
+
+  useRealtimeSubscription((event) => {
+    if (!event?.type || !profileUserId || !isUuid(profileUserId)) return;
+
+    if (
+      event.type === 'NOTE_CREATED' ||
+      event.type === 'NOTE_DELETED' ||
+      event.type === 'NOTE_EXPIRED'
+    ) {
+      const noteAuthor = String(event.authorId || event.actorId || '');
+      if (noteAuthor && noteAuthor !== profileUserId) return;
+      if (
+        (event.type === 'NOTE_DELETED' || event.type === 'NOTE_EXPIRED') &&
+        event.noteId
+      ) {
+        setNotes((prev) => prev.filter((item) => item.id !== event.noteId));
+        return;
+      }
+      apiRequest(`/user-notes/?author_id=${encodeURIComponent(profileUserId)}`)
+        .then((notesData) => {
+          if (mountedRef.current && Array.isArray(notesData)) {
+            setNotes(notesData);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (event.type === 'USER_FOLLOWED' || event.type === 'USER_UNFOLLOWED') {
+      if (event.targetUserId === profileUserId) {
+        apiRequest(`/user/followers/${profileUserId}`)
+          .then((list) => {
+            if (mountedRef.current && Array.isArray(list)) {
+              setFollowers(list);
+            }
+          })
+          .catch(() => {});
+      }
+      if (event.followerId === profileUserId) {
+        apiRequest(`/user/following/${profileUserId}`)
+          .then((list) => {
+            if (mountedRef.current && Array.isArray(list)) {
+              setFollowing(list);
+            }
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+
+    if (
+      (event.type === 'USER_UPDATED' ||
+        event.type === 'USER_PROFILE_UPDATED' ||
+        event.type === 'USER_BANNER_UPDATED') &&
+      event.entityId === profileUserId
+    ) {
+      if (event.type === 'USER_UPDATED') {
+        apiRequest(`/user/${profileUserId}`)
+          .then((userData) => {
+            if (mountedRef.current && userData) {
+              setProfileDetails(userData);
+            }
+          })
+          .catch(() => {});
+      } else if (event.type === 'USER_PROFILE_UPDATED' && !isOwnProfile) {
+        apiFetchBlobUrl(`/user/profile/${profileUserId}?v=${Date.now()}`)
+          .then((url) => {
+            if (!mountedRef.current) {
+              if (url) URL.revokeObjectURL(url);
+              return;
+            }
+            setTrackedMediaUrl('avatar', url || '');
+          })
+          .catch(() => {});
+      } else if (event.type === 'USER_BANNER_UPDATED') {
+        apiFetchBlobUrl(`/user/banner/${profileUserId}?v=${Date.now()}`)
+          .then((url) => {
+            if (!mountedRef.current) {
+              if (url) URL.revokeObjectURL(url);
+              return;
+            }
+            setTrackedMediaUrl('banner', url || '');
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+
+    if (
+      (event.type === 'INTEREST_ADDED' || event.type === 'INTEREST_REMOVED') &&
+      event.userId === profileUserId
+    ) {
+      apiRequest(
+        isOwnProfile ? '/topics/me/interests' : `/topics/users/${profileUserId}/interests`
+      )
+        .then((interestsData) => {
+          if (mountedRef.current && Array.isArray(interestsData)) {
+            setInterests(interestsData);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (
+      (event.type === 'ROOM_MEMBER_JOINED' || event.type === 'ROOM_MEMBER_LEFT') &&
+      event.userId === profileUserId
+    ) {
+      apiRequest(`/kernel/communities?member_id=${encodeURIComponent(profileUserId)}&take=100`)
+        .then((list) => {
+          if (mountedRef.current && Array.isArray(list)) {
+            setUserCommunities(list);
+          }
+        })
+        .catch(() => {});
+    }
+  });
 
   const displayedProfile = useMemo(
     () => profileDetails || targetUser || {},
@@ -224,6 +369,7 @@ export default function ProfileWall({
         }
         setLocalFollowingVisitor(false);
         setFollowers((prev) => prev.filter((f) => f.id !== currentUser.id));
+        onFollowChanged?.();
       } else {
         if (canCallApi) {
           await apiRequest(`/user/${currentUser.id}/follow/${profileUserId}`, {
@@ -243,6 +389,7 @@ export default function ProfileWall({
                 ...prev,
               ]
         );
+        onFollowChanged?.();
       }
     } catch (err) {
       setError(err.message || 'Não foi possível atualizar o status de seguidor.');
@@ -269,54 +416,57 @@ export default function ProfileWall({
     }
   }
 
-  function handleOpenBioEdit() {
-    if (!isOwnProfile) return;
-    setEditNickname(displayedProfile.nickname || '');
-    setEditDescription(displayedProfile.description || '');
-    setBioError('');
-    setEditingBio(true);
+  function handleToggleNoteComposer() {
+    setNoteError('');
+    setNoteComposerOpen((prev) => {
+      if (prev) setNoteContent('');
+      return !prev;
+    });
   }
 
-  async function handleSaveBio(e) {
+  async function handleCreateNote(e) {
     e.preventDefault();
-    if (!isOwnProfile || savingBio) return;
+    if (!isOwnProfile || noteSaving) return;
 
-    const cleanNickname = editNickname.trim();
-    if (!cleanNickname) {
-      setBioError('O apelido não pode ficar em branco.');
+    const content = noteContent.trim();
+    if (!content) {
+      setNoteError('Escreva algo para publicar a nota.');
       return;
     }
 
-    setBioError('');
-    setSavingBio(true);
+    setNoteError('');
+    setNoteSaving(true);
 
     try {
-      if (isUuid(profileUserId)) {
-        const updated = await apiRequest(`/user/${profileUserId}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            nickname: cleanNickname,
-            description: editDescription.trim(),
-            gender: displayedProfile.gender || null,
-            pronouns: displayedProfile.pronouns || null,
-          }),
-        });
-        setProfileDetails(updated);
-        onUserUpdated?.(updated);
-      } else {
-        const updatedLocal = {
-          ...displayedProfile,
-          nickname: cleanNickname,
-          description: editDescription.trim(),
-        };
-        setProfileDetails(updatedLocal);
-        onUserUpdated?.(updatedLocal);
+      const created = await apiRequest('/user-notes/', {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      });
+      if (created) {
+        setNotes((prev) => [created, ...prev]);
       }
-      setEditingBio(false);
+      setNoteContent('');
+      setNoteComposerOpen(false);
     } catch (err) {
-      setBioError(err.message || 'Não foi possível atualizar o perfil.');
+      setNoteError(err.message || 'Não foi possível publicar a nota.');
     } finally {
-      setSavingBio(false);
+      setNoteSaving(false);
+    }
+  }
+
+  async function handleDeleteNote(noteId) {
+    if (!noteId || deletingNoteId) return;
+    setDeletingNoteId(noteId);
+    setError('');
+    try {
+      await apiRequest(`/user-notes/${encodeURIComponent(noteId)}`, {
+        method: 'DELETE',
+      });
+      setNotes((prev) => prev.filter((note) => note.id !== noteId));
+    } catch (err) {
+      setError(err.message || 'Não foi possível apagar a nota.');
+    } finally {
+      setDeletingNoteId('');
     }
   }
 
@@ -367,31 +517,11 @@ export default function ProfileWall({
 
                   <button
                     type="button"
-                    className="wf-btn"
-                    onClick={editingBio ? () => setEditingBio(false) : handleOpenBioEdit}
+                    className="wf-btn wf-btn-primary"
+                    onClick={handleToggleNoteComposer}
                   >
-                    {editingBio ? 'Cancelar edição' : 'Editar Perfil'}
+                    {noteComposerOpen ? 'Cancelar nota' : 'Postar nota'}
                   </button>
-
-                  {onOpenSettings ? (
-                    <button
-                      type="button"
-                      className="wf-btn"
-                      onClick={onOpenSettings}
-                    >
-                      Configurações
-                    </button>
-                  ) : null}
-
-                  {onOpenCreateCommunity ? (
-                    <button
-                      type="button"
-                      className="wf-btn wf-btn-primary"
-                      onClick={onOpenCreateCommunity}
-                    >
-                      + Nova Comunidade
-                    </button>
-                  ) : null}
                 </>
               ) : (
                 <button
@@ -410,35 +540,29 @@ export default function ProfileWall({
             </div>
           </div>
 
-          {editingBio && isOwnProfile ? (
-            <form className="wf-inline-edit-form" onSubmit={handleSaveBio}>
-              <input
-                type="text"
-                className="wf-input"
-                placeholder="Seu apelido"
-                value={editNickname}
-                onChange={(e) => setEditNickname(e.target.value)}
-                required
-              />
+          {noteComposerOpen && isOwnProfile ? (
+            <form className="wf-inline-edit-form" onSubmit={handleCreateNote}>
               <textarea
                 className="wf-textarea"
                 rows={3}
-                placeholder="Escreva uma descrição sobre você..."
-                value={editDescription}
-                onChange={(e) => setEditDescription(e.target.value)}
+                maxLength={280}
+                placeholder="No que você está pensando? (máx. 280 caracteres)"
+                value={noteContent}
+                onChange={(e) => setNoteContent(e.target.value)}
               />
-              {bioError ? <p className="wf-error">{bioError}</p> : null}
+              <span className="wf-note-char-count">{noteContent.length}/280</span>
+              {noteError ? <p className="wf-error">{noteError}</p> : null}
               <div className="wf-form-actions">
                 <button
                   type="button"
                   className="wf-mini-btn"
-                  onClick={() => setEditingBio(false)}
-                  disabled={savingBio}
+                  onClick={handleToggleNoteComposer}
+                  disabled={noteSaving}
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="wf-btn wf-btn-primary" disabled={savingBio}>
-                  {savingBio ? 'Salvando…' : 'Salvar perfil'}
+                <button type="submit" className="wf-btn wf-btn-primary" disabled={noteSaving}>
+                  {noteSaving ? 'Publicando…' : 'Publicar nota'}
                 </button>
               </div>
             </form>
@@ -447,7 +571,7 @@ export default function ProfileWall({
           ) : (
             <p className="wf-meta">
               {isOwnProfile
-                ? 'Nenhuma bio informada ainda. Clique em "Editar Perfil" para adicionar.'
+                ? 'Nenhuma bio informada ainda. Você pode adicioná-la nas Configurações.'
                 : 'Este usuário ainda não adicionou uma descrição.'}
             </p>
           )}
@@ -464,20 +588,50 @@ export default function ProfileWall({
             ) : (
               <span className="wf-meta">Nenhum interesse listado.</span>
             )}
-
-            {isOwnProfile && onOpenSettings ? (
-              <button
-                type="button"
-                className="wf-mini-btn"
-                onClick={onOpenSettings}
-              >
-                Gerenciar interesses
-              </button>
-            ) : null}
           </div>
         </header>
 
         {error ? <p className="wf-error">{error}</p> : null}
+
+        <section className="wf-notes-section">
+          <div className="wf-form-header">
+            <strong>NOTAS ({notes.length})</strong>
+          </div>
+
+          {notesLoading ? (
+            <p className="wf-status">Carregando notas…</p>
+          ) : notes.length === 0 ? (
+            <div className="wf-empty-wall">
+              <p>
+                {isOwnProfile
+                  ? 'Você ainda não publicou nenhuma nota.'
+                  : 'Este usuário ainda não publicou nenhuma nota.'}
+              </p>
+            </div>
+          ) : (
+            <div className="wf-notes-list">
+              {notes.map((note) => (
+                <article key={note.id} className="wf-note-card">
+                  <p className="wf-note-content">{note.content}</p>
+                  <div className="wf-action-group wf-note-footer">
+                    <span className="wf-meta">{formatRemainingTime(note.expires_at)}</span>
+                    <ReactionBar targetType="NOTE" targetId={note.id} />
+                    {isOwnProfile ? (
+                      <button
+                        type="button"
+                        className="wf-mini-btn"
+                        disabled={deletingNoteId === note.id}
+                        onClick={() => handleDeleteNote(note.id)}
+                      >
+                        {deletingNoteId === note.id ? '…' : 'Apagar'}
+                      </button>
+                    ) : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
 
         <section className="wf-profile-communities-section">
           <div className="wf-form-header">

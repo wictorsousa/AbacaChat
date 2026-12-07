@@ -193,6 +193,27 @@
   padding-bottom: 8px;
 }
 
+.wf-post-author-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wf-author-avatar-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wf-post-author-thumb {
+  width: 34px;
+  height: 34px;
+}
+
 .wf-post-title {
   font-size: 16px;
   font-weight: bold;
@@ -357,8 +378,25 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: center;
   gap: 6px;
   font-size: 12px;
+}
+
+.wf-message-author-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wf-message-author-thumb {
+  width: 24px;
+  height: 24px;
+}
+
+.wf-message-author-initial {
+  font-size: 11px;
 }
 
 .wf-message-content {
@@ -906,4 +944,42 @@
 
 .wf-profile-community-card {
   gap: 8px;
+}
+
+/* ProfileWall: notas */
+.wf-notes-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wf-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wf-note-card {
+  border: 2px solid #000000;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wf-note-content {
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wf-note-footer {
+  justify-content: flex-start;
+}
+
+.wf-note-char-count {
+  align-self: flex-end;
+  font-size: 11px;
+  opacity: 0.8;
 }

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api/client.js';
+import { useRealtimeSubscription } from '../hooks/useRealtimeSubscription.js';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢'];
 
@@ -8,6 +9,15 @@ export default function ReactionBar({ targetType, targetId, initialSummary = nul
     initialSummary || { total: 0, counts: {}, user_reaction: null }
   );
   const [busy, setBusy] = useState(false);
+
+  const refreshSummary = useCallback(async () => {
+    try {
+      const data = await apiRequest(`/reactions/${targetType}/${targetId}/summary`);
+      if (data) setSummary(data);
+    } catch {
+      // Silencia falha pontual para não travar o fluxo de leitura
+    }
+  }, [targetType, targetId]);
 
   useEffect(() => {
     if (initialSummary) {
@@ -24,6 +34,16 @@ export default function ReactionBar({ targetType, targetId, initialSummary = nul
       cancelled = true;
     };
   }, [targetType, targetId, initialSummary]);
+
+  useRealtimeSubscription((event) => {
+    if (
+      event?.type === 'REACTION_CHANGED' &&
+      event.targetType === targetType &&
+      event.targetId === targetId
+    ) {
+      void refreshSummary();
+    }
+  });
 
   async function handleToggle(emoji) {
     if (busy) return;

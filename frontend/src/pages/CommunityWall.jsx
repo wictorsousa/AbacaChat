@@ -5,6 +5,7 @@ import PostCard from '../components/PostCard.jsx';
 import CommunityMembersSidebar from '../components/CommunityMembersSidebar.jsx';
 import { AttachmentPicker } from '../components/AttachmentBlock.jsx';
 import { HandleBanner, ProfileAvatar } from '../components/DefaultMedia.jsx';
+import { useRealtimeSubscription } from '../hooks/useRealtimeSubscription.js';
 import '../styles/CommunityWall.css';
 
 function NewPostForm({ communityId, onCreated, onCancel }) {
@@ -394,6 +395,127 @@ export default function CommunityWall({
     loadCommunityData();
   }, [loadCommunityData]);
 
+  useRealtimeSubscription((event) => {
+    if (!event?.type) return;
+
+    if (
+      event.type === 'POST_CREATED' ||
+      event.type === 'POST_UPDATED' ||
+      event.type === 'POST_DELETED' ||
+      event.type === 'POLL_VOTED'
+    ) {
+      const matchesCommunity =
+        event.communityId === community.id ||
+        (event.postId && posts.some((p) => p.id === event.postId));
+      if (!matchesCommunity) return;
+
+      if (event.type === 'POST_DELETED' && event.postId) {
+        setPosts((prev) => prev.filter((item) => item.id !== event.postId));
+        return;
+      }
+
+      if (event.postId) {
+        apiRequest(`/kernel/posts/${event.postId}`)
+          .then((postObj) => {
+            if (!mountedRef.current || !postObj) return;
+            ensureUsersLoaded([postObj.author_id]);
+            setPosts((prev) => {
+              const exists = prev.some((item) => item.id === postObj.id);
+              if (exists) {
+                return prev.map((item) => (item.id === postObj.id ? postObj : item));
+              }
+              return [postObj, ...prev];
+            });
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+
+    if (
+      (event.type === 'ROOM_MEMBER_JOINED' || event.type === 'ROOM_MEMBER_LEFT') &&
+      event.roomId === community.id
+    ) {
+      apiRequest(`/kernel/communities/${community.id}/members?take=100`)
+        .then((nextMembers) => {
+          if (!mountedRef.current || !Array.isArray(nextMembers)) return;
+          setMembers(nextMembers);
+          ensureUsersLoaded(nextMembers.map((m) => m.user_id));
+          onCommunityUpdated?.({
+            ...community,
+            user_count: nextMembers.length,
+          });
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (event.type === 'ROOM_UPDATED' && event.roomId === community.id) {
+      apiRequest(`/kernel/communities/${community.id}`)
+        .then((updated) => {
+          if (mountedRef.current && updated) {
+            onCommunityUpdated?.(updated);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (
+      (event.type === 'COMMUNITY_TOPIC_ADDED' ||
+        event.type === 'COMMUNITY_TOPIC_REMOVED') &&
+      (event.communityId === community.id || event.roomId === community.id)
+    ) {
+      apiRequest(`/topics/communities/${community.id}/topics`)
+        .then((topicsData) => {
+          if (mountedRef.current && Array.isArray(topicsData)) {
+            setCommunityTopics(topicsData);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (
+      (event.type === 'USER_UPDATED' || event.type === 'USER_PROFILE_UPDATED') &&
+      event.entityId &&
+      event.entityId !== currentUser?.id
+    ) {
+      const targetUserId = String(event.entityId);
+      const isKnownHere =
+        Boolean(usersCache[targetUserId]) ||
+        members.some((m) => m.user_id === targetUserId) ||
+        posts.some((p) => p.author_id === targetUserId);
+      if (!isKnownHere) return;
+
+      if (event.type === 'USER_UPDATED') {
+        apiRequest(`/user/${targetUserId}`)
+          .then((u) => {
+            if (mountedRef.current && u) {
+              setUsersCache((prev) => ({ ...prev, [targetUserId]: u }));
+            }
+          })
+          .catch(() => {});
+      }
+      if (event.type === 'USER_PROFILE_UPDATED') {
+        apiFetchBlobUrl(`/user/profile/${targetUserId}?v=${Date.now()}`)
+          .then((url) => {
+            if (!url) return;
+            if (!mountedRef.current) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            if (memberAvatarsRef.current[targetUserId] && memberAvatarsRef.current[targetUserId] !== url) {
+              URL.revokeObjectURL(memberAvatarsRef.current[targetUserId]);
+            }
+            memberAvatarsRef.current[targetUserId] = url;
+            setMemberAvatars((prev) => ({ ...prev, [targetUserId]: url }));
+          })
+          .catch(() => {});
+      }
+    }
+  });
+
   const isOwner = community.owner_id === currentUser?.id;
   const isMember =
     isOwner || members.some((member) => member.user_id === currentUser?.id);
@@ -569,6 +691,7 @@ export default function CommunityWall({
                 communityOwnerId={community.owner_id}
                 isMember={isMember}
                 resolveUserLabel={resolveUserLabel}
+                resolveUserProfile={resolveUserProfile}
                 ensureUsersLoaded={ensureUsersLoaded}
                 onSelectUser={handleSelectUserById}
                 onPostUpdated={(updated) =>

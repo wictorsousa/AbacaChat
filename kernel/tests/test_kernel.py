@@ -263,6 +263,26 @@ class _PollVoteTable:
         self.store.poll_votes[record.id] = record
         return record
 
+    async def find_unique(self, where: dict):
+        composite = where.get("post_id_user_id")
+        if composite:
+            for existing in self.store.poll_votes.values():
+                if (
+                    existing.post_id == composite["post_id"]
+                    and existing.user_id == composite["user_id"]
+                ):
+                    return existing
+            return None
+        record_id = where.get("id")
+        return self.store.poll_votes.get(record_id)
+
+    async def update(self, where: dict, data: dict) -> SimpleNamespace:
+        record = self.store.poll_votes[where["id"]]
+        for key, value in data.items():
+            setattr(record, key, value)
+        record.updated_at = datetime.now(timezone.utc)
+        return record
+
     async def find_many(self, where: dict):
         post_filter = where.get("post_id")
         if isinstance(post_filter, dict) and "in" in post_filter:
@@ -495,13 +515,18 @@ class KernelApiTests(unittest.TestCase):
         self.assertEqual(poll_view["user_vote"], "opt_1")
         self.assertEqual(poll_view["options"][0]["votes"], 1)
 
-        # Segundo voto do mesmo usuário -> 409
-        dup_vote = self.client.post(
+        # Segundo voto do mesmo usuário em outra opção -> troca o voto mantendo 1 voto total
+        switch_vote = self.client.post(
             f"/posts/{post['id']}/poll/vote",
             headers={"X-User-Id": self.member_id},
             json={"option_id": "opt_2"},
         )
-        self.assertEqual(dup_vote.status_code, 409)
+        self.assertEqual(switch_vote.status_code, 201)
+        switched_poll = switch_vote.json()
+        self.assertEqual(switched_poll["total_votes"], 1)
+        self.assertEqual(switched_poll["user_vote"], "opt_2")
+        votes_by_opt = {opt["id"]: opt["votes"] for opt in switched_poll["options"]}
+        self.assertEqual(votes_by_opt, {"opt_1": 0, "opt_2": 1})
 
         # 6. Mensagens e thread (Message_Chain)
         msg1_resp = self.client.post(

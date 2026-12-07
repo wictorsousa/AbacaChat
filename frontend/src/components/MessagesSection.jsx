@@ -4,6 +4,8 @@ import { fileToBase64 } from '../utils/media.js';
 import { AttachmentPicker, AttachmentPreview } from './AttachmentBlock.jsx';
 import ReactionBar from './ReactionBar.jsx';
 import SensitiveContentGate from './SensitiveContentGate.jsx';
+import { ProfileAvatar } from './DefaultMedia.jsx';
+import { useRealtimeSubscription } from '../hooks/useRealtimeSubscription.js';
 
 function MessageItem({
   msg,
@@ -13,6 +15,7 @@ function MessageItem({
   currentUserId,
   communityOwnerId,
   resolveUserLabel,
+  resolveUserProfile,
   onSelectUser,
   onReply,
   onUpdated,
@@ -82,7 +85,23 @@ function MessageItem({
       ) : null}
 
       <div className="wf-message-meta">
-        <div>
+        <div className="wf-message-author-row">
+          <button
+            type="button"
+            className="wf-author-avatar-btn"
+            onClick={() => onSelectUser?.(msg.author_id)}
+            title={`Ver perfil de ${resolveUserLabel(msg.author_id)}`}
+          >
+            <ProfileAvatar
+              src={resolveUserProfile?.(msg.author_id)?.avatarUrl}
+              nickname={resolveUserProfile?.(msg.author_id)?.nickname}
+              handle={resolveUserProfile?.(msg.author_id)?.handle}
+              alt={`Avatar de ${resolveUserLabel(msg.author_id)}`}
+              className="wf-circle-thumb wf-message-author-thumb"
+              imgClassName="wf-circle-thumb-img"
+              initialClassName="wf-message-author-initial"
+            />
+          </button>
           <button
             type="button"
             className="wf-user-link-btn"
@@ -198,6 +217,7 @@ export default function MessagesSection({
   currentUserId,
   communityOwnerId,
   resolveUserLabel,
+  resolveUserProfile,
   ensureUsersLoaded,
   onSelectUser,
 }) {
@@ -210,24 +230,46 @@ export default function MessagesSection({
   const [replyTo, setReplyTo] = useState(null);
   const [sending, setSending] = useState(false);
 
-  const loadMessages = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadMessages = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const list = await apiRequest(`/kernel/posts/${postId}/messages?take=100`);
       const items = Array.isArray(list) ? list : [];
       setMessages(items);
       ensureUsersLoaded?.(items.map((m) => m.author_id));
     } catch (err) {
-      setError(err.message || 'Erro ao carregar mensagens.');
+      if (!silent) {
+        setError(err.message || 'Erro ao carregar mensagens.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [postId, ensureUsersLoaded]);
 
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
+
+  useRealtimeSubscription((event) => {
+    if (
+      (event?.type === 'MESSAGE_CREATED' ||
+        event?.type === 'MESSAGE_UPDATED' ||
+        event?.type === 'MESSAGE_DELETED') &&
+      event.postId === postId
+    ) {
+      if (event.type === 'MESSAGE_DELETED' && event.messageId) {
+        setMessages((prev) => prev.filter((m) => m.id !== event.messageId));
+        setReplyTo((prev) => (prev?.id === event.messageId ? null : prev));
+        return;
+      }
+      void loadMessages({ silent: true });
+    }
+  });
 
   const messagesById = useMemo(() => {
     const map = new Map();
@@ -294,6 +336,7 @@ export default function MessagesSection({
               currentUserId={currentUserId}
               communityOwnerId={communityOwnerId}
               resolveUserLabel={resolveUserLabel}
+              resolveUserProfile={resolveUserProfile}
               onSelectUser={onSelectUser}
               onReply={setReplyTo}
               onUpdated={(updated) =>

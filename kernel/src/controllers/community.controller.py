@@ -84,6 +84,7 @@ async def list_communities(
     skip: int = Query(0, ge=0),
     take: int = Query(50, ge=1, le=100),
     q: str | None = Query(default=None, min_length=1, max_length=100),
+    member_id: UUID | None = Query(default=None),
 ) -> list[Community]:
     where: dict = {"deleted_at": None}
     if q:
@@ -91,6 +92,10 @@ async def list_communities(
             {"nickname": {"contains": q, "mode": "insensitive"}},
             {"handle": {"contains": q, "mode": "insensitive"}},
         ]
+    if member_id is not None:
+        where["memberships"] = {
+            "some": {"user_id": str(member_id), "deleted_at": None}
+        }
 
     communities = await db.community.find_many(
         where=where,
@@ -152,6 +157,14 @@ async def _apply_community_update(
             detail="Comunidade não encontrada",
         )
 
+    await mq_manager.publish_event(
+        "chat.room.updated",
+        {
+            "event": "ROOM_UPDATED",
+            "roomId": community.id,
+            "roomName": community.nickname,
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.community",
         action="COMMUNITY_UPDATED",
@@ -209,6 +222,13 @@ async def delete_community(
             data={"deleted_at": now},
         )
 
+    await mq_manager.publish_event(
+        "chat.room.deleted",
+        {
+            "event": "ROOM_DELETED",
+            "roomId": str(community_id),
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.community",
         action="COMMUNITY_DELETED",

@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.AbacaChat.user.DTO.UserCreateRequest;
 import com.AbacaChat.user.DTO.UserResponse;
+import com.AbacaChat.user.DTO.UserSummaryResponse;
 import com.AbacaChat.user.DTO.UserUpdateRequest;
 import com.AbacaChat.user.Service.UserService;
 
@@ -37,6 +38,13 @@ public class UserController {
     @PostMapping
     public ResponseEntity<UserResponse> create(@Valid @RequestBody UserCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(userService.create(request));
+    }
+
+    @GetMapping("/search")
+    public ResponseEntity<List<UserSummaryResponse>> search(
+            @RequestParam("q") String q,
+            @RequestParam(value = "limit", defaultValue = "20") int limit) {
+        return ResponseEntity.ok(userService.search(q, limit));
     }
 
     @GetMapping("/{id}")

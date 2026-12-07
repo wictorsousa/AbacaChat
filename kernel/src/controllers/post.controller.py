@@ -165,6 +165,15 @@ async def create_post(
 
     post = await db.post.create(data=data)
 
+    await mq_manager.publish_event(
+        "chat.post.created",
+        {
+            "event": "POST_CREATED",
+            "postId": post.id,
+            "communityId": comm_id,
+            "authorId": user_id,
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.post",
         action="POST_CREATED",
@@ -263,6 +272,15 @@ async def update_post(
             detail="Post não encontrado",
         )
 
+    await mq_manager.publish_event(
+        "chat.post.updated",
+        {
+            "event": "POST_UPDATED",
+            "postId": updated.id,
+            "communityId": updated.community_id,
+            "authorId": user_id,
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.post",
         action="POST_UPDATED",
@@ -300,6 +318,15 @@ async def delete_post(
             data={"deleted_at": now},
         )
 
+    await mq_manager.publish_event(
+        "chat.post.deleted",
+        {
+            "event": "POST_DELETED",
+            "postId": str(post_id),
+            "communityId": current.community_id,
+            "actorId": user_id,
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.post",
         action="POST_DELETED",
@@ -361,28 +388,51 @@ async def vote_in_poll(
         )
 
     user_id = str(user.id)
-    try:
-        await db.pollvote.create(
-            data={
-                "post_id": post.id,
-                "user_id": user_id,
-                "option_id": payload.option_id,
-            }
-        )
-    except UniqueViolationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Usuário já votou nesta enquete",
-        ) from exc
-
-    await mq_manager.publish_audit(
-        routing_key="audit.kernel.poll",
-        action="POLL_VOTED",
-        entity_type="POLL",
-        entity_id=post.id,
-        actor_id=user_id,
-        metadata={"optionId": payload.option_id},
+    changed = False
+    existing = await db.pollvote.find_unique(
+        where={"post_id_user_id": {"post_id": post.id, "user_id": user_id}}
     )
+    if existing is None:
+        try:
+            await db.pollvote.create(
+                data={
+                    "post_id": post.id,
+                    "user_id": user_id,
+                    "option_id": payload.option_id,
+                }
+            )
+            changed = True
+        except UniqueViolationError:
+            existing = await db.pollvote.find_unique(
+                where={"post_id_user_id": {"post_id": post.id, "user_id": user_id}}
+            )
+
+    if existing is not None and existing.option_id != payload.option_id:
+        await db.pollvote.update(
+            where={"id": existing.id},
+            data={"option_id": payload.option_id},
+        )
+        changed = True
+
+    if changed:
+        await mq_manager.publish_event(
+            "chat.poll.voted",
+            {
+                "event": "POLL_VOTED",
+                "postId": post.id,
+                "communityId": post.community_id,
+                "optionId": payload.option_id,
+                "voterId": user_id,
+            },
+        )
+        await mq_manager.publish_audit(
+            routing_key="audit.kernel.poll",
+            action="POLL_VOTED",
+            entity_type="POLL",
+            entity_id=post.id,
+            actor_id=user_id,
+            metadata={"optionId": payload.option_id},
+        )
 
     votes = await db.pollvote.find_many(where={"post_id": post.id})
     poll_view = _build_poll_view(post.poll, votes, current_user_id=user_id)

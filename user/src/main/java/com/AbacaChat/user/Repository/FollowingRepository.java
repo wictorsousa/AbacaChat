@@ -5,11 +5,23 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.AbacaChat.user.Domain.Entity.Following;
 
 public interface FollowingRepository extends JpaRepository<Following, UUID> {
     Optional<Following> findByFollowerIdAndFollowingId(UUID followerId, UUID followingId);
+
+    @Query(value = "SELECT id FROM followings WHERE follower_id = :followerId AND following_id = :followingId LIMIT 1", nativeQuery = true)
+    Optional<UUID> findAnyIdByFollowerAndFollowing(
+            @Param("followerId") UUID followerId,
+            @Param("followingId") UUID followingId);
+
+    @Modifying
+    @Query(value = "UPDATE followings SET deleted_at = NULL, notify = :notify, updated_at = NOW() WHERE id = :id", nativeQuery = true)
+    void restoreFollowing(@Param("id") UUID id, @Param("notify") boolean notify);
 
     List<Following> findAllByFollowerId(UUID followerId);
 

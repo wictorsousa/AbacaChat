@@ -76,6 +76,21 @@ class RabbitMQManager:
             routing_key="notes.delay.queue",
         )
 
+    async def publish_note_removed(self, event_type: str, note_id: str, author_id: str):
+        if not self.events_exchange:
+            return
+        routing_key = "note.expired" if event_type == "NOTE_EXPIRED" else "note.deleted"
+        payload = {
+            "event": event_type,
+            "noteId": str(note_id),
+            "authorId": str(author_id),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        await self.events_exchange.publish(
+            aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
+            routing_key=routing_key,
+        )
+
     async def publish_audit(self, routing_key: str, payload: dict):
         await self.audit_exchange.publish(
             aio_pika.Message(body=json.dumps(payload).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT),
@@ -113,6 +128,7 @@ class RabbitMQManager:
                         await session.commit()
 
                         if result.rowcount > 0:
+                            await self.publish_note_removed("NOTE_EXPIRED", note_id, user_id)
                             await self.publish_audit_event(
                                 "audit.note.expired",
                                 "NOTE_EXPIRED",

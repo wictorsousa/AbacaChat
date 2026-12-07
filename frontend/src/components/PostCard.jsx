@@ -6,6 +6,7 @@ import PollBlock from './PollBlock.jsx';
 import ReactionBar from './ReactionBar.jsx';
 import MessagesSection from './MessagesSection.jsx';
 import SensitiveContentGate from './SensitiveContentGate.jsx';
+import { ProfileAvatar } from './DefaultMedia.jsx';
 
 export default function PostCard({
   post,
@@ -14,6 +15,7 @@ export default function PostCard({
   communityOwnerId,
   isMember,
   resolveUserLabel,
+  resolveUserProfile,
   ensureUsersLoaded,
   onSelectUser,
   onPostUpdated,
@@ -109,20 +111,37 @@ export default function PostCard({
   return (
     <article className="wf-post-card">
       <header className="wf-post-header">
-        <div>
-          <h3 className="wf-post-title">{post.title}</h3>
-          <p className="wf-meta">
-            Por{' '}
-            <button
-              type="button"
-              className="wf-user-link-btn"
-              onClick={() => onSelectUser?.(post.author_id)}
-            >
-              {resolveUserLabel(post.author_id)}
-            </button>{' '}
-            · {new Date(post.created_at).toLocaleString('pt-BR')}
-            {wasEdited ? ' · (editado)' : ''}
-          </p>
+        <div className="wf-post-author-row">
+          <button
+            type="button"
+            className="wf-author-avatar-btn"
+            onClick={() => onSelectUser?.(post.author_id)}
+            title={`Ver perfil de ${resolveUserLabel(post.author_id)}`}
+          >
+            <ProfileAvatar
+              src={resolveUserProfile?.(post.author_id)?.avatarUrl}
+              nickname={resolveUserProfile?.(post.author_id)?.nickname}
+              handle={resolveUserProfile?.(post.author_id)?.handle}
+              alt={`Avatar de ${resolveUserLabel(post.author_id)}`}
+              className="wf-circle-thumb wf-post-author-thumb"
+              imgClassName="wf-circle-thumb-img"
+            />
+          </button>
+          <div>
+            <h3 className="wf-post-title">{post.title}</h3>
+            <p className="wf-meta">
+              Por{' '}
+              <button
+                type="button"
+                className="wf-user-link-btn"
+                onClick={() => onSelectUser?.(post.author_id)}
+              >
+                {resolveUserLabel(post.author_id)}
+              </button>{' '}
+              · {new Date(post.created_at).toLocaleString('pt-BR')}
+              {wasEdited ? ' · (editado)' : ''}
+            </p>
+          </div>
         </div>
 
         <div className="wf-post-badges">
@@ -296,6 +315,7 @@ export default function PostCard({
           currentUserId={currentUserId}
           communityOwnerId={communityOwnerId}
           resolveUserLabel={resolveUserLabel}
+          resolveUserProfile={resolveUserProfile}
           ensureUsersLoaded={ensureUsersLoaded}
           onSelectUser={onSelectUser}
         />

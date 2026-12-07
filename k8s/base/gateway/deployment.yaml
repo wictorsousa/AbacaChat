@@ -24,6 +24,11 @@ spec:
                 name: abacachat-config
             - secretRef:
                 name: abacachat-secrets
+          env:
+            - name: RABBITMQ_URL
+              value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@$(RABBITMQ_HOST):$(RABBITMQ_PORT)/"
+            - name: REDIS_URL
+              value: "redis://$(REDIS_HOST):$(REDIS_PORT)/0"
           startupProbe:
             httpGet:
               path: /health

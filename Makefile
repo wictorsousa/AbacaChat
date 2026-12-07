@@ -3,11 +3,13 @@ NAMESPACE    ?= abacachat
 OVERLAY      ?= k8s/overlays/kind
 KIND_CONFIG  ?= k8s/kind-config.yaml
 JOBS         ?= 4
+SEED_URL     ?= http://localhost:3030
+SEED_PASSWORD ?= Abaca@123
 
 SERVICES ?= gateway user audit authentication notes notification recommendation kernel topics reactions frontend
 TARGET_SERVICES := $(if $(SVC),$(SVC),$(SERVICES))
 
-.PHONY: help up cluster-up build load deploy ensure-dbs restart status logs port-forward down destroy
+.PHONY: help up cluster-up build load deploy ensure-dbs restart status logs port-forward seed down destroy
 
 help: ## Mostra os comandos disponíveis
 	@echo "Comandos disponíveis:"
@@ -82,6 +84,9 @@ logs: ## Acompanha logs de um serviço (ex: make logs SVC=gateway)
 
 port-forward: ## Fallback de port-forward manual caso o cluster não use extraPortMappings
 	kubectl -n "$(NAMESPACE)" port-forward svc/gateway 3030:3030
+
+seed: ## Popula o sistema via API (usuários, notas, comunidades, posts, enquetes e threads)
+	python3 scripts/seed.py --url "$(SEED_URL)" --password "$(SEED_PASSWORD)"
 
 down: ## Remove os recursos do Kubernetes mantendo o cluster e PVCs
 	kubectl delete -k "$(OVERLAY)" --ignore-not-found

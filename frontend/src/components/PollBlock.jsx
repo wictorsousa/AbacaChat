@@ -10,10 +10,10 @@ export default function PollBlock({ postId, poll, isMember, onPollUpdated }) {
   const isExpired =
     poll.expires_at ? new Date(poll.expires_at).getTime() < Date.now() : false;
   const hasVoted = Boolean(poll.user_vote);
-  const canVote = isMember && !hasVoted && !isExpired && !voting;
+  const canVoteBase = isMember && !isExpired && !voting;
 
   async function handleVote(optionId) {
-    if (!canVote) return;
+    if (!canVoteBase || poll.user_vote === optionId) return;
     setError('');
     setVoting(true);
     try {
@@ -53,7 +53,7 @@ export default function PollBlock({ postId, poll, isMember, onPollUpdated }) {
             <button
               key={opt.id}
               type="button"
-              disabled={!canVote}
+              disabled={!canVoteBase || isMyChoice}
               onClick={() => handleVote(opt.id)}
               className={`wf-poll-option ${isMyChoice ? 'is-selected' : ''}`}
             >
@@ -78,7 +78,11 @@ export default function PollBlock({ postId, poll, isMember, onPollUpdated }) {
         <p className="wf-meta">Entre na comunidade para votar nesta enquete.</p>
       ) : null}
       {hasVoted ? (
-        <p className="wf-meta">Seu voto foi registrado (1 voto por usuário).</p>
+        <p className="wf-meta">
+          {isMember && !isExpired
+            ? 'Seu voto foi registrado. Clique em outra opção para trocar de voto.'
+            : 'Seu voto foi registrado (1 voto por usuário).'}
+        </p>
       ) : null}
       {error ? <p className="wf-error">{error}</p> : null}
     </div>

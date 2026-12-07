@@ -12,12 +12,19 @@ interface ClientRecord {
 }
 
 export function rateLimiter(options: RateLimiterOptions = {}): Middleware {
-    const maxRequests = options.maxRequests ?? 60;
+    const maxRequests = options.maxRequests ?? 1000;
     const windowMs = options.windowMs ?? 60000;
     const clients = new Map<string, ClientRecord>();
 
     return (_req, res, context) => {
         const now = Date.now();
+        if (clients.size > 1000) {
+            for (const [ip, record] of clients) {
+                if (now > record.resetAt) {
+                    clients.delete(ip);
+                }
+            }
+        }
         const clientIp = context.clientIp || "unknown";
 
         const currentRecord = clients.get(clientIp);

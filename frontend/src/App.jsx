@@ -6,6 +6,9 @@ import {
   getStoredSession,
   saveSession,
 } from "./api/client.js";
+import { base64ToImageSrc } from "./utils/media.js";
+import { startRealtimeStream } from "./api/realtime.js";
+import { useRealtimeSubscription } from "./hooks/useRealtimeSubscription.js";
 import Login from "./pages/Login.jsx";
 import CreateAccountStepOne from "./pages/CreateAccountStepOne.jsx";
 import CreateAccountStepTwo from "./pages/CreateAccountStepTwo.jsx";
@@ -33,7 +36,11 @@ export default function App() {
 
   // Estado da área logada (comunidades e parede selecionada)
   const [communities, setCommunities] = useState([]);
+  const [memberCommunities, setMemberCommunities] = useState([]);
+  const [followingUsers, setFollowingUsers] = useState([]);
   const [discoverableUsers, setDiscoverableUsers] = useState([]);
+  const [recommendedUsers, setRecommendedUsers] = useState([]);
+  const [recommendedCommunities, setRecommendedCommunities] = useState([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState(null);
   const [activeWall, setActiveWall] = useState("welcome"); // "welcome" | "community" | "create-community" | "profile" | "settings"
@@ -83,9 +90,120 @@ export default function App() {
     };
   }, [session.token]);
 
-  // Sem endpoint /user/search no serviço de usuários (fora de frontend/),
-  // agregamos usuários conhecidos pelos endpoints já existentes (seguindo,
-  // seguidores, recomendações, donos, membros e autores de posts) para busca em tempo real.
+  const loadMemberCommunities = useCallback(async () => {
+    if (!session.token || !session.user?.id) {
+      setMemberCommunities([]);
+      return;
+    }
+    try {
+      const list = await apiRequest(
+        `/kernel/communities?member_id=${encodeURIComponent(session.user.id)}&take=100`
+      );
+      if (Array.isArray(list)) {
+        setMemberCommunities(list);
+      }
+    } catch {
+      // Mantém o estado atual se o kernel estiver indisponível
+    }
+  }, [session.token, session.user?.id]);
+
+  useEffect(() => {
+    loadMemberCommunities();
+  }, [loadMemberCommunities]);
+
+  const loadFollowingUsers = useCallback(async () => {
+    if (!session.token || !session.user?.id) {
+      setFollowingUsers([]);
+      return;
+    }
+    try {
+      const list = await apiRequest(`/user/following/${session.user.id}`);
+      if (Array.isArray(list)) {
+        setFollowingUsers(list);
+      }
+    } catch {
+      // Mantém o estado atual se o serviço user estiver indisponível
+    }
+  }, [session.token, session.user?.id]);
+
+  useEffect(() => {
+    loadFollowingUsers();
+  }, [loadFollowingUsers]);
+
+  const loadRecommendations = useCallback(async () => {
+    if (!session.token || !session.user?.id) {
+      setRecommendedUsers([]);
+      setRecommendedCommunities([]);
+      return;
+    }
+
+    const [usersResult, communitiesResult] = await Promise.allSettled([
+      apiRequest("/recommendation/users?limit=10"),
+      apiRequest("/recommendation/communities?limit=10"),
+    ]);
+
+    if (usersResult.status === "fulfilled" && Array.isArray(usersResult.value)) {
+      setRecommendedUsers(
+        usersResult.value
+          .filter((rec) => rec.userId && rec.userId !== session.user.id)
+          .map((rec) => ({
+            id: rec.userId,
+            label: rec.nickname || rec.handle || "Usuário",
+            handle: rec.handle || "",
+            reason: rec.reason || "",
+            raw: rec,
+          }))
+      );
+    }
+
+    if (
+      communitiesResult.status === "fulfilled" &&
+      Array.isArray(communitiesResult.value)
+    ) {
+      const items = await Promise.all(
+        communitiesResult.value.map(async (rec) => {
+          const fallback = {
+            id: rec.roomId,
+            label: rec.roomName,
+            handle: "",
+            reason: rec.reason || "",
+            raw: { ...rec, id: rec.roomId, nickname: rec.roomName },
+          };
+          const known = communities.find((item) => item.id === rec.roomId);
+          if (known) {
+            return {
+              ...fallback,
+              label: known.nickname || fallback.label,
+              handle: known.handle || "",
+              avatarSrc: base64ToImageSrc(known.profile),
+              raw: known,
+            };
+          }
+          try {
+            const full = await apiRequest(`/kernel/communities/${rec.roomId}`);
+            return {
+              ...fallback,
+              label: full.nickname || fallback.label,
+              handle: full.handle || "",
+              avatarSrc: base64ToImageSrc(full.profile),
+              raw: full,
+            };
+          } catch {
+            return fallback;
+          }
+        })
+      );
+      setRecommendedCommunities(items);
+    }
+  }, [communities, session.token, session.user?.id]);
+
+  useEffect(() => {
+    loadRecommendations();
+  }, [loadRecommendations]);
+
+  // Agrega usuários conhecidos (seguindo, seguidores, recomendações, donos,
+  // membros e autores de posts) para resultados instantâneos na busca.
+  // A busca remota por usuários desconhecidos usa GET /user/search.
   useEffect(() => {
     if (!session.token || !session.user?.id) {
       setDiscoverableUsers([]);
@@ -241,6 +359,81 @@ export default function App() {
     return () => clearInterval(intervalId);
   }, [session.token, loadNotifications]);
 
+  useEffect(() => {
+    if (!session.token) return undefined;
+    return startRealtimeStream(session.token);
+  }, [session.token]);
+
+  useRealtimeSubscription((event) => {
+    if (!event?.type || !session.token || !session.user?.id) return;
+
+    if (event.type === "NOTIFICATION_CREATED" && event.notification) {
+      const incoming = event.notification;
+      setNotifications((prev) => {
+        if (prev.some((item) => item.id === incoming.id)) {
+          return prev;
+        }
+        return [incoming, ...prev];
+      });
+      return;
+    }
+
+    if (event.type === "RECOMMENDATION_CREATED") {
+      void loadRecommendations();
+      return;
+    }
+
+    if (
+      event.type === "ROOM_CREATED" ||
+      event.type === "ROOM_UPDATED" ||
+      event.type === "ROOM_DELETED"
+    ) {
+      apiRequest("/kernel/communities?take=50")
+        .then((list) => {
+          if (Array.isArray(list)) {
+            setCommunities(list);
+          }
+        })
+        .catch(() => {});
+      void loadMemberCommunities();
+      if (event.type === "ROOM_DELETED" && event.roomId === selectedCommunityId) {
+        setSelectedCommunityId(null);
+        setActiveWall("welcome");
+      }
+      return;
+    }
+
+    if (
+      (event.type === "ROOM_MEMBER_JOINED" || event.type === "ROOM_MEMBER_LEFT") &&
+      event.userId === session.user.id
+    ) {
+      void loadMemberCommunities();
+      return;
+    }
+
+    if (
+      (event.type === "USER_FOLLOWED" || event.type === "USER_UNFOLLOWED") &&
+      event.followerId === session.user.id
+    ) {
+      void loadFollowingUsers();
+      void loadRecommendations();
+      return;
+    }
+
+    if (event.type === "USER_UPDATED" && event.entityId === session.user.id) {
+      apiRequest(`/user/${session.user.id}`)
+        .then((updated) => {
+          if (updated) handleUserUpdated(updated);
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (event.type === "USER_PROFILE_UPDATED" && event.entityId === session.user.id) {
+      setAvatarVersion((prev) => prev + 1);
+    }
+  });
+
   function handleToggleNotifications() {
     setIsNotificationsOpen((prev) => {
       const next = !prev;
@@ -290,7 +483,11 @@ export default function App() {
     clearSession();
     setSession({ token: null, user: null });
     setCommunities([]);
+    setMemberCommunities([]);
+    setFollowingUsers([]);
     setDiscoverableUsers([]);
+    setRecommendedUsers([]);
+    setRecommendedCommunities([]);
     setSelectedCommunityId(null);
     setSelectedProfileUser(null);
     setActiveWall("welcome");
@@ -425,6 +622,9 @@ export default function App() {
     }
 
     setCommunities((prev) => [created, ...prev]);
+    setMemberCommunities((prev) =>
+      prev.some((item) => item.id === created.id) ? prev : [created, ...prev]
+    );
     setSelectedCommunityId(created.id);
     setActiveWall("community");
     return created;
@@ -515,20 +715,15 @@ export default function App() {
           currentUser={session.user}
           currentUserAvatarUrl={userAvatarUrl}
           communities={communities}
+          onFollowChanged={() => {
+            loadFollowingUsers();
+            loadRecommendations();
+          }}
           onSelectCommunity={(comm) => {
             setSelectedProfileUser(null);
             setSelectedCommunityId(comm.id);
             setActiveWall("community");
           }}
-          onOpenCreateCommunity={() => {
-            setSelectedProfileUser(null);
-            setActiveWall("create-community");
-          }}
-          onOpenSettings={() => {
-            setSelectedProfileUser(null);
-            setActiveWall("settings");
-          }}
-          onUserUpdated={handleUserUpdated}
         />
       );
     }
@@ -551,11 +746,17 @@ export default function App() {
           currentUser={session.user}
           currentUserAvatarUrl={userAvatarUrl}
           onSelectUser={handleOpenUserProfile}
-          onCommunityUpdated={(updated) =>
+          onCommunityUpdated={(updated) => {
             setCommunities((prev) =>
               prev.map((item) => (item.id === updated.id ? updated : item))
-            )
-          }
+            );
+            setMemberCommunities((prev) =>
+              prev.map((item) =>
+                item.id === updated.id ? { ...item, ...updated } : item
+              )
+            );
+            loadMemberCommunities();
+          }}
         />
       );
     }
@@ -569,6 +770,11 @@ export default function App() {
       userAvatarUrl={userAvatarUrl}
       searchableUsers={discoverableUsers}
       communities={communities}
+      memberCommunities={memberCommunities}
+      recommendedUsers={recommendedUsers}
+      recommendedCommunities={recommendedCommunities}
+      onRefreshRecommendations={loadRecommendations}
+      friends={followingUsers}
       activeCommunityId={activeWall === "community" ? selectedCommunityId : null}
       activeFriendId={activeWall === "profile" ? selectedProfileUser?.id : null}
       isCreatingCommunity={activeWall === "create-community"}
@@ -586,6 +792,11 @@ export default function App() {
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       onSelectCommunity={(comm) => {
         setSelectedProfileUser(null);
+        if (comm?.id) {
+          setCommunities((prev) =>
+            prev.some((item) => item.id === comm.id) ? prev : [comm, ...prev]
+          );
+        }
         setSelectedCommunityId(comm.id);
         setActiveWall("community");
       }}

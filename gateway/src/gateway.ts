@@ -14,10 +14,14 @@ import { runMiddlewares } from "./middlewares/pipeline.ts";
 import { bodyLimiter } from "./middlewares/body-limit.ts";
 import { rateLimiter } from "./middlewares/rate-limiter.ts";
 import { authMiddleware } from "./middlewares/auth.ts";
+import { realtimeHub } from "./realtime/hub.ts";
+
+const rateLimitMaxRequests = Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || "", 10) || 1000;
+const rateLimitWindowMs = Number.parseInt(process.env.RATE_LIMIT_WINDOW_MS || "", 10) || 60000;
 
 const middlewares = [
-    bodyLimiter(2 * 1024 * 1024),
-    rateLimiter({ maxRequests: 60, windowMs: 60000 }),
+    bodyLimiter(5 * 1024 * 1024),
+    rateLimiter({ maxRequests: rateLimitMaxRequests, windowMs: rateLimitWindowMs }),
     authMiddleware()
 ];
 
@@ -53,6 +57,32 @@ const server = http.createServer(async (req, res) => {
     const protocol = `HTTP/${req.httpVersion}`;
     const method = req.method ?? "UNKNOWN";
     const route = req.url ?? "/";
+
+    if (method === "GET" && pathname === "/events/stream") {
+        const context: RequestContext = {
+            requestId,
+            method,
+            route,
+            serviceName: "gateway",
+            destination: "sse://events/stream",
+            clientIp,
+            userAgent,
+            protocol,
+            headers: req.headers,
+            duration: 0,
+            timestamp: getCurrentTimestamp()
+        };
+
+        const blockedResponse = await runMiddlewares(middlewares, req, res, context);
+        if (blockedResponse) {
+            context.duration = Number((performance.now() - startedAt).toFixed(2));
+            logger.request({ context, response: blockedResponse });
+            return;
+        }
+
+        realtimeHub.handleStreamRequest(req, res);
+        return;
+    }
 
     const routeMatch = resolveRoute(route);
 
@@ -109,6 +139,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(config.GATEWAY_PORT, () => {
+    realtimeHub.start();
     logger.title("ABACACHAT GATEWAY");
     logger.info("Gateway service is running successfully");
     logger.info(`Gateway is listening on port ${config.GATEWAY_PORT}`);

@@ -90,6 +90,7 @@ async def delete_note(
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Nota não encontrada ou não pertence a você")
 
+    await mq_manager.publish_note_removed("NOTE_DELETED", note_id, user_id)
     await mq_manager.publish_audit_event(
         "audit.note.deleted",
         "NOTE_DELETED",

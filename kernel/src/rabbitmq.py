@@ -168,6 +168,9 @@ class KernelMQ:
             },
         )
 
+    async def publish_event(self, routing_key: str, payload: dict[str, Any]) -> None:
+        await self._publish(self.events_exchange, routing_key, payload)
+
     async def publish_audit(
         self,
         *,

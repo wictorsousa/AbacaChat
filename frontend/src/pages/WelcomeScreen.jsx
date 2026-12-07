@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { apiRequest } from '../api/client.js';
 import { base64ToImageSrc } from '../utils/media.js';
@@ -105,6 +105,21 @@ function SidebarItem({ label, handle = '', avatarSrc = '', onClick, isActive = f
   );
 }
 
+function SidebarBrand({ onClick, isHomeActive = false }) {
+  return (
+    <button
+      type="button"
+      className={`wf-sidebar-brand ${isHomeActive ? 'is-active' : ''}`}
+      onClick={onClick}
+      aria-label="Ir para a tela inicial"
+      title="Abacachat — tela inicial"
+    >
+      <span className="wf-brand-logo" aria-hidden="true" />
+      <span className="wf-brand-name">Abacachat</span>
+    </button>
+  );
+}
+
 function SidebarSection({ title, items, activeId, onSelectItem, headerAction = null }) {
   const [isOpen, setIsOpen] = useState(true);
 
@@ -145,17 +160,29 @@ function SidebarSection({ title, items, activeId, onSelectItem, headerAction = n
   );
 }
 
-function SidebarSearchBox({ value, onChange, placeholder = 'Buscar...' }) {
+function SidebarSearchBox({
+  inputRef,
+  value,
+  onChange,
+  onFocus,
+  onBlur,
+  onKeyDown,
+  placeholder = 'Buscar...',
+}) {
   return (
     <div className="wf-sidebar-search">
       <span className="wf-search-icon" aria-hidden="true">
         🔍
       </span>
       <input
+        ref={inputRef}
         type="text"
         className="wf-search-input"
         value={value}
         onChange={onChange}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
         placeholder={placeholder}
         aria-label="Pesquisar na barra lateral"
         title="Buscar por nome ou @handle. Use user: ou comunidade: para busca específica."
@@ -261,30 +288,79 @@ function SidebarNotificationsPanel({
   );
 }
 
-function SidebarSearchResultsPanel({
+function foldText(value = '') {
+  return String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function getHighlightParts(text, term) {
+  const value = String(text || '');
+  const needle = foldText(term).trim();
+  if (!needle) return null;
+
+  let normalized = '';
+  const indexMap = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const folded = foldText(value[index]);
+    if (!folded) continue;
+    normalized += folded;
+    for (let offset = 0; offset < folded.length; offset += 1) {
+      indexMap.push(index);
+    }
+  }
+
+  const start = normalized.indexOf(needle);
+  if (start === -1) return null;
+
+  const end = start + needle.length - 1;
+  const originalStart = indexMap[start];
+  const originalEnd = indexMap[end] + 1;
+  return [
+    value.slice(0, originalStart),
+    value.slice(originalStart, originalEnd),
+    value.slice(originalEnd),
+  ];
+}
+
+function SidebarSearchPanel({
   mode = 'all',
-  results = [],
+  title,
+  items = [],
+  loading = false,
+  activeIndex = -1,
+  query = '',
+  emptyMessage,
+  showReason = false,
+  showGroupHeaders = false,
   onSelectResult,
   onClear,
 }) {
-  const title =
-    mode === 'user'
-      ? `BUSCA: USUÁRIOS (${results.length})`
+  const resolvedTitle =
+    title ??
+    (mode === 'user'
+      ? `BUSCA: USUÁRIOS (${items.length})`
       : mode === 'community'
-        ? `BUSCA: COMUNIDADES (${results.length})`
-        : `BUSCA (${results.length})`;
+        ? `BUSCA: COMUNIDADES (${items.length})`
+        : `BUSCA (${items.length})`);
 
-  const emptyMessage =
-    mode === 'user'
+  const resolvedEmptyMessage =
+    emptyMessage ??
+    (mode === 'user'
       ? 'Nenhum usuário encontrado.'
       : mode === 'community'
         ? 'Nenhuma comunidade encontrada.'
-        : 'Nenhum resultado encontrado.';
+        : 'Nenhum resultado encontrado.');
 
   return (
-    <section className="wf-notifications-panel" aria-label="Resultados da busca">
+    <section
+      className="wf-notifications-panel"
+      aria-label={title ? 'Recomendações' : 'Resultados da busca'}
+      onMouseDown={(event) => event.preventDefault()}
+    >
       <div className="wf-section-top-row">
-        <span className="wf-notifications-title">{title}</span>
+        <span className="wf-notifications-title">{resolvedTitle}</span>
         {onClear ? (
           <button
             type="button"
@@ -299,41 +375,73 @@ function SidebarSearchResultsPanel({
       </div>
 
       <div className="wf-notifications-list">
-        {results.length === 0 ? (
-          <p className="wf-sidebar-empty">{emptyMessage}</p>
+        {loading && items.length === 0 ? (
+          <p className="wf-sidebar-empty">Buscando...</p>
+        ) : items.length === 0 ? (
+          <p className="wf-sidebar-empty">{resolvedEmptyMessage}</p>
         ) : (
-          results.map((item) => {
+          items.map((item, index) => {
             const cleanHandle = String(item.handle || item.raw?.handle || '').replace(
               /^@+/,
               ''
             );
-            const subtitle = [
-              cleanHandle ? `@${cleanHandle}` : '',
-              item.resultKind === 'community' ? 'Comunidade' : 'Usuário',
-            ]
-              .filter(Boolean)
-              .join(' · ');
+            const subtitle =
+              showReason && item.reason
+                ? item.reason
+                : [
+                    cleanHandle ? `@${cleanHandle}` : '',
+                    item.resultKind === 'community' ? 'Comunidade' : 'Usuário',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+            const showHeader =
+              showGroupHeaders &&
+              item.resultKind &&
+              (index === 0 || items[index - 1].resultKind !== item.resultKind);
+            const highlight = getHighlightParts(item.label, query);
 
             return (
-              <button
-                key={`${item.resultKind}-${item.id}`}
-                type="button"
-                className="wf-sidebar-item"
-                onClick={() => onSelectResult?.(item)}
-                title={cleanHandle ? `${item.label} (@${cleanHandle})` : item.label}
-              >
-                <ProfileAvatar
-                  src={item.avatarSrc || ''}
-                  nickname={item.label}
-                  handle={cleanHandle}
-                  className="wf-circle-thumb"
-                  imgClassName="wf-circle-thumb-img"
-                />
-                <span className="wf-item-label">
-                  {item.label}
-                  {subtitle ? <span className="wf-search-result-meta"> ({subtitle})</span> : null}
-                </span>
-              </button>
+              <React.Fragment key={`${item.resultKind || 'item'}-${item.id}-${index}`}>
+                {showHeader ? (
+                  <p className="wf-search-group-title">
+                    {item.resultKind === 'community' ? 'COMUNIDADES' : 'USUÁRIOS'}
+                  </p>
+                ) : null}
+                <button
+                  type="button"
+                  className={`wf-sidebar-item wf-search-panel-item ${index === activeIndex ? 'is-active' : ''}`}
+                  onClick={() => onSelectResult?.(item)}
+                  title={
+                    item.reason
+                      ? `${item.label} — ${item.reason}`
+                      : cleanHandle
+                        ? `${item.label} (@${cleanHandle})`
+                        : item.label
+                  }
+                >
+                  <ProfileAvatar
+                    src={item.avatarSrc || ''}
+                    nickname={item.label}
+                    handle={cleanHandle}
+                    className="wf-circle-thumb"
+                    imgClassName="wf-circle-thumb-img"
+                  />
+                  <span className="wf-item-label">
+                    {highlight ? (
+                      <>
+                        {highlight[0]}
+                        <mark className="wf-search-highlight">{highlight[1]}</mark>
+                        {highlight[2]}
+                      </>
+                    ) : (
+                      item.label
+                    )}
+                    {subtitle ? (
+                      <span className="wf-search-result-meta">{subtitle}</span>
+                    ) : null}
+                  </span>
+                </button>
+              </React.Fragment>
             );
           })
         )}
@@ -365,8 +473,12 @@ function SidebarUserFooter({
   isNotificationsOpen = false,
   hasUnreadNotifications = false,
   unreadNotificationsCount = 0,
+  searchInputRef,
   searchQuery,
   onSearchChange,
+  onSearchFocus,
+  onSearchBlur,
+  onSearchKeyDown,
   onOpenProfile,
   onToggleNotifications,
   onOpenSettings,
@@ -406,7 +518,14 @@ function SidebarUserFooter({
       </div>
 
       <div className="wf-footer-actions">
-        <SidebarSearchBox value={searchQuery} onChange={onSearchChange} />
+        <SidebarSearchBox
+          inputRef={searchInputRef}
+          value={searchQuery}
+          onChange={onSearchChange}
+          onFocus={onSearchFocus}
+          onBlur={onSearchBlur}
+          onKeyDown={onSearchKeyDown}
+        />
         <SidebarNotificationsButton
           onClick={onToggleNotifications}
           isActive={isNotificationsOpen}
@@ -429,17 +548,16 @@ function WelcomeWall() {
 
 // --- COMPONENTE PRINCIPAL (LAYOUT COM PAREDE TROCÁVEL) ---
 
-const MOCK_FRIENDS = [
-  { id: 'friend-1', label: 'NICK 1', type: 'friend' },
-  { id: 'friend-2', label: 'NICK 2', type: 'friend' },
-];
-
 export default function WelcomeScreen({
   user,
   userAvatarUrl = '',
-  friends = MOCK_FRIENDS,
+  friends = [],
   searchableUsers = [],
   communities = [],
+  memberCommunities = null,
+  recommendedUsers = [],
+  recommendedCommunities = [],
+  onRefreshRecommendations,
   activeCommunityId = null,
   activeFriendId = null,
   isCreatingCommunity = false,
@@ -464,8 +582,14 @@ export default function WelcomeScreen({
   const [internalFriendId, setInternalFriendId] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [activeResultIndex, setActiveResultIndex] = useState(-1);
   const [internalNotificationsOpen, setInternalNotificationsOpen] = useState(false);
   const [remoteCommunities, setRemoteCommunities] = useState([]);
+  const [remoteUsers, setRemoteUsers] = useState([]);
+  const [isSearchingCommunities, setIsSearchingCommunities] = useState(false);
+  const [isSearchingUsers, setIsSearchingUsers] = useState(false);
+  const searchInputRef = useRef(null);
 
   const isNotificationsOpen =
     controlledNotificationsOpen !== undefined
@@ -476,24 +600,57 @@ export default function WelcomeScreen({
   const hasSearchQuery = searchQuery.trim().length > 0;
   const parsedSearch = useMemo(() => parseSearchQuery(searchQuery), [searchQuery]);
 
-  // Busca de comunidades em tempo real no backend (/kernel/communities?q=...).
-  // Para usuários, como o serviço user não possui endpoint de busca fora de frontend/,
-  // utilizamos os usuários carregados via endpoints existentes em searchableUsers + friends.
+  // Busca de comunidades no backend (/kernel/communities?q=...).
   useEffect(() => {
     const { mode, cleanTerm } = parsedSearch;
     if (!cleanTerm || !user?.id || mode === 'user') {
+      setRemoteCommunities([]);
+      setIsSearchingCommunities(false);
       return;
     }
 
     let cancelled = false;
+    setIsSearchingCommunities(true);
     const timerId = setTimeout(() => {
       apiRequest(`/kernel/communities?q=${encodeURIComponent(cleanTerm)}&take=50`)
         .then((communitiesList) => {
           if (cancelled) return;
           setRemoteCommunities(Array.isArray(communitiesList) ? communitiesList : []);
         })
-        .catch(() => {});
-    }, 150);
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setIsSearchingCommunities(false);
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
+    };
+  }, [parsedSearch, user?.id]);
+
+  // Busca real de usuários no backend (/user/search?q=...).
+  useEffect(() => {
+    const { mode, cleanTerm } = parsedSearch;
+    if (!cleanTerm || cleanTerm.length < 2 || !user?.id || mode === 'community') {
+      setRemoteUsers([]);
+      setIsSearchingUsers(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingUsers(true);
+    const timerId = setTimeout(() => {
+      apiRequest(`/user/search?q=${encodeURIComponent(cleanTerm)}&limit=20`)
+        .then((usersList) => {
+          if (cancelled) return;
+          setRemoteUsers(Array.isArray(usersList) ? usersList : []);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setIsSearchingUsers(false);
+        });
+    }, 250);
 
     return () => {
       cancelled = true;
@@ -511,16 +668,18 @@ export default function WelcomeScreen({
     [friends]
   );
 
+  const sidebarCommunities = memberCommunities ?? communities;
+
   const communityItems = useMemo(
     () =>
-      communities.map((c) => ({
+      sidebarCommunities.map((c) => ({
         id: c.id,
         label: c.nickname || c.label,
         handle: c.handle || '',
         avatarSrc: base64ToImageSrc(c.profile),
         raw: c,
       })),
-    [communities]
+    [sidebarCommunities]
   );
 
   const searchResults = useMemo(() => {
@@ -532,10 +691,21 @@ export default function WelcomeScreen({
       handle: u.handle || u.raw?.handle || '',
     }));
 
-    const userPool = mergeUniqueById(friendItems, normalizedSearchUsers).map((u) => ({
-      ...u,
+    const remoteUserItems = remoteUsers.map((u) => ({
+      id: u.id,
+      label: u.nickname || u.handle || 'Usuário',
+      handle: u.handle || '',
+      description: u.description || '',
+      raw: u,
       resultKind: 'user',
     }));
+
+    const userPool = mergeUniqueById(
+      mergeUniqueById(friendItems, normalizedSearchUsers),
+      remoteUserItems
+    )
+      .filter((item) => item.id && item.id !== user?.id)
+      .map((item) => ({ ...item, resultKind: 'user' }));
 
     const combinedCommunities = parsedSearch.cleanTerm
       ? mergeUniqueById(communities, remoteCommunities)
@@ -569,8 +739,26 @@ export default function WelcomeScreen({
     hasSearchQuery,
     parsedSearch,
     remoteCommunities,
+    remoteUsers,
     searchableUsers,
+    user?.id,
   ]);
+
+  const recommendationItems = useMemo(
+    () => [
+      ...recommendedUsers.map((item) => ({ ...item, resultKind: 'user' })),
+      ...recommendedCommunities.map((item) => ({ ...item, resultKind: 'community' })),
+    ],
+    [recommendedCommunities, recommendedUsers]
+  );
+
+  const displayedSearchItems = hasSearchQuery
+    ? searchResults
+    : isSearchFocused
+      ? recommendationItems
+      : [];
+
+  const isSearchLoading = isSearchingUsers || isSearchingCommunities;
 
   const closeNotificationsPanel = () => {
     if (onCloseNotifications) {
@@ -583,9 +771,24 @@ export default function WelcomeScreen({
   const handleSearchChange = (e) => {
     const nextValue = e.target.value;
     setSearchQuery(nextValue);
+    setActiveResultIndex(-1);
     if (nextValue.trim() && isNotificationsOpen) {
       closeNotificationsPanel();
     }
+  };
+
+  const handleSearchFocus = () => {
+    setIsSearchFocused(true);
+    setActiveResultIndex(-1);
+    if (isNotificationsOpen) {
+      closeNotificationsPanel();
+    }
+    onRefreshRecommendations?.();
+  };
+
+  const handleSearchBlur = () => {
+    setIsSearchFocused(false);
+    setActiveResultIndex(-1);
   };
 
   const handleToggleNotifications = () => {
@@ -620,10 +823,62 @@ export default function WelcomeScreen({
     onSelectCommunity?.(item.raw);
   };
 
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setActiveResultIndex(-1);
+    setIsSearchFocused(false);
+    searchInputRef.current?.blur();
+  };
+
+  const handleSelectSearchResult = (item) => {
+    setSearchQuery('');
+    setActiveResultIndex(-1);
+    setIsSearchFocused(false);
+    searchInputRef.current?.blur();
+    if (item.resultKind === 'community') {
+      handleSelectCommunity(item);
+    } else {
+      handleSelectFriend(item);
+    }
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      handleClearSearch();
+      event.currentTarget.blur();
+      return;
+    }
+
+    if (!displayedSearchItems.length) return;
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveResultIndex((prev) => (prev + 1) % displayedSearchItems.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveResultIndex((prev) =>
+        prev <= 0 ? displayedSearchItems.length - 1 : prev - 1
+      );
+    } else if (event.key === 'Enter') {
+      const item = displayedSearchItems[activeResultIndex];
+      if (item) {
+        event.preventDefault();
+        handleSelectSearchResult(item);
+      }
+    }
+  };
+
   const handleOpenProfile = () => {
     setInternalFriendId(null);
     setMobileMenuOpen(false);
     onOpenProfile?.();
+  };
+
+  const handleGoHome = () => {
+    setInternalFriendId(null);
+    setMobileMenuOpen(false);
+    onSelectHome?.();
   };
 
   const handleOpenSettings = () => {
@@ -649,9 +904,11 @@ export default function WelcomeScreen({
       </div>
 
       <aside className={`wf-sidebar ${mobileMenuOpen ? 'is-open' : ''}`}>
+        <SidebarBrand onClick={handleGoHome} isHomeActive={isHomeMode} />
+
         <div className="wf-sidebar-scroll">
           <SidebarSection
-            title="AMIGOS"
+            title="SEGUINDO"
             items={friendItems}
             activeId={resolvedActiveFriendId}
             onSelectItem={handleSelectFriend}
@@ -682,17 +939,26 @@ export default function WelcomeScreen({
         </div>
 
         {hasSearchQuery ? (
-          <SidebarSearchResultsPanel
+          <SidebarSearchPanel
             mode={parsedSearch.mode}
-            results={searchResults}
-            onSelectResult={(item) => {
-              if (item.resultKind === 'community') {
-                handleSelectCommunity(item);
-              } else {
-                handleSelectFriend(item);
-              }
-            }}
-            onClear={() => setSearchQuery('')}
+            items={searchResults}
+            loading={isSearchLoading}
+            activeIndex={activeResultIndex}
+            query={parsedSearch.cleanTerm}
+            showGroupHeaders={parsedSearch.mode === 'all'}
+            onSelectResult={handleSelectSearchResult}
+            onClear={handleClearSearch}
+          />
+        ) : isSearchFocused ? (
+          <SidebarSearchPanel
+            title="RECOMENDADO PARA VOCÊ"
+            items={recommendationItems}
+            activeIndex={activeResultIndex}
+            emptyMessage="Nenhuma recomendação no momento."
+            showReason
+            showGroupHeaders
+            onSelectResult={handleSelectSearchResult}
+            onClear={handleClearSearch}
           />
         ) : isNotificationsOpen ? (
           <SidebarNotificationsPanel
@@ -713,8 +979,12 @@ export default function WelcomeScreen({
           isNotificationsOpen={isNotificationsOpen}
           hasUnreadNotifications={unreadNotificationsCount > 0}
           unreadNotificationsCount={unreadNotificationsCount}
+          searchInputRef={searchInputRef}
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
+          onSearchFocus={handleSearchFocus}
+          onSearchBlur={handleSearchBlur}
+          onSearchKeyDown={handleSearchKeyDown}
           onOpenProfile={handleOpenProfile}
           onToggleNotifications={handleToggleNotifications}
           onOpenSettings={handleOpenSettings}

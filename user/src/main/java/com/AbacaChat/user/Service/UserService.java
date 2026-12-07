@@ -3,8 +3,10 @@ package com.AbacaChat.user.Service;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.AbacaChat.user.DTO.UserCreateRequest;
 import com.AbacaChat.user.DTO.UserResponse;
+import com.AbacaChat.user.DTO.UserSummaryResponse;
 import com.AbacaChat.user.DTO.UserUpdateRequest;
 import com.AbacaChat.user.Domain.Entity.Following;
 import com.AbacaChat.user.Domain.Entity.User;
@@ -66,6 +69,18 @@ public class UserService {
         return userRepository.findById(id)
                 .map(UserResponse::fromEntity)
                 .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado."));
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserSummaryResponse> search(String query, int limit) {
+        String normalized = query == null ? "" : query.trim();
+        if (normalized.isEmpty()) {
+            return List.of();
+        }
+        int safeLimit = Math.min(Math.max(limit, 1), 50);
+        return userRepository.search(normalized, PageRequest.of(0, safeLimit)).stream()
+                .map(UserSummaryResponse::fromEntity)
+                .toList();
     }
 
     @Transactional
@@ -142,13 +157,19 @@ public class UserService {
         User follower = getEntity(followerId);
         User following = getEntity(followingId);
 
-        Following relation = Following.builder()
-                .follower(follower)
-                .following(following)
-                .notify(notify)
-                .build();
+        Optional<UUID> softDeletedId = followingRepository.findAnyIdByFollowerAndFollowing(followerId, followingId);
+        if (softDeletedId.isPresent()) {
+            followingRepository.restoreFollowing(softDeletedId.get(), notify);
+            followingRepository.flush();
+        } else {
+            Following relation = Following.builder()
+                    .follower(follower)
+                    .following(following)
+                    .notify(notify)
+                    .build();
 
-        followingRepository.save(relation);
+            followingRepository.saveAndFlush(relation);
+        }
 
         auditPublisher.publish("USER_FOLLOWED", followingId, followerId, Map.of(
                 "followerHandle", follower.getHandle(),
@@ -164,6 +185,7 @@ public class UserService {
                 .orElseThrow(() -> new EntityNotFoundException("Relação de follow não encontrada."));
 
         followingRepository.delete(relation);
+        followingRepository.flush();
 
         auditPublisher.publish("USER_UNFOLLOWED", followingId, followerId, Map.of(
                 "followerId", followerId.toString(),

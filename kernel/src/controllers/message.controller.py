@@ -179,7 +179,7 @@ async def update_message(
     payload: MessageUpdate,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> Message:
-    current = await _get_active_message(message_id)
+    current = await _get_active_message(message_id, include_post=True)
     user_id = str(user.id)
     if current.author_id != user_id:
         raise HTTPException(
@@ -209,13 +209,28 @@ async def update_message(
             detail="Mensagem não encontrada",
         )
 
+    community_id = current.post.community_id if current.post else None
+    await mq_manager.publish_event(
+        "chat.message.updated",
+        {
+            "event": "MESSAGE_UPDATED",
+            "messageId": updated.id,
+            "postId": current.post_id,
+            "roomId": community_id,
+            "senderId": user_id,
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.message",
         action="MESSAGE_UPDATED",
         entity_type="MESSAGE",
         entity_id=updated.id,
         actor_id=user_id,
-        metadata={"updatedFields": list(data.keys())},
+        metadata={
+            "postId": current.post_id,
+            "communityId": community_id,
+            "updatedFields": list(data.keys()),
+        },
     )
 
     return _to_message_schema(updated)
@@ -256,12 +271,24 @@ async def delete_message(
             data={"deleted_at": now},
         )
 
+    community_id = current.post.community_id if current.post else None
+    await mq_manager.publish_event(
+        "chat.message.deleted",
+        {
+            "event": "MESSAGE_DELETED",
+            "messageId": str(message_id),
+            "postId": current.post_id,
+            "roomId": community_id,
+            "actorId": user_id,
+        },
+    )
     await mq_manager.publish_audit(
         routing_key="audit.kernel.message",
         action="MESSAGE_DELETED",
         entity_type="MESSAGE",
         entity_id=str(message_id),
         actor_id=user_id,
+        metadata={"postId": current.post_id, "communityId": community_id},
     )
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
