@@ -58,6 +58,15 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      storedToken &&
+      !tokenOverride &&
+      typeof window !== "undefined"
+    ) {
+      clearSession();
+      window.dispatchEvent(new CustomEvent("abacachat:unauthorized"));
+    }
     const detail =
       data?.detail ||
       data?.message ||

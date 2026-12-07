@@ -2,6 +2,7 @@ package com.AbacaChat.auth.Service;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -107,6 +108,7 @@ public class AuthService {
                 user);
     }
 
+    @Transactional(readOnly = true)
     public MeResponse me(String authorizationHeader) {
         if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
             throw new InvalidCredentialsException("Header Authorization Bearer ausente.");
@@ -115,7 +117,21 @@ public class AuthService {
         if (token.isEmpty()) {
             throw new InvalidCredentialsException("Token vazio.");
         }
-        return jwtService.verifyAndExtract(token);
+        MeResponse extracted = jwtService.verifyAndExtract(token);
+        UUID userId;
+        try {
+            userId = UUID.fromString(extracted.id());
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidCredentialsException("Token inválido.");
+        }
+        AuthCredential cred = credentialRepository.findById(userId)
+                .filter(AuthCredential::isActive)
+                .orElseThrow(() -> new InvalidCredentialsException("Sessão inválida ou usuário não encontrado."));
+        return new MeResponse(
+                cred.getUserId().toString(),
+                cred.getHandle(),
+                cred.getEmail(),
+                cred.getNickname());
     }
 
     private void publishLoginFailed(String identifier) {

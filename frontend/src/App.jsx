@@ -21,6 +21,7 @@ import SettingsWall from "./pages/SettingsWall.jsx";
 
 export default function App() {
   const [session, setSession] = useState(() => getStoredSession());
+  const [sessionChecked, setSessionChecked] = useState(() => !getStoredSession().token);
 
   // Controle das telas de autenticação (Login vs. Criar conta em 3 etapas)
   const [authView, setAuthView] = useState("login"); // "login" | "register"
@@ -52,12 +53,23 @@ export default function App() {
 
   useEffect(() => {
     const { token } = getStoredSession();
-    if (!token) return;
+    if (!token) {
+      setSessionChecked(true);
+      return;
+    }
     let cancelled = false;
     apiRequest("/authentication/me")
-      .then((me) => {
+      .then(async (me) => {
         if (cancelled) return;
-        const user = { id: me.id, nickname: me.nickname, handle: me.handle, email: me.email };
+        const userDetails = await apiRequest(`/user/${encodeURIComponent(me.id)}`);
+        if (cancelled) return;
+        const user = {
+          id: me.id,
+          nickname: userDetails?.nickname || me.nickname,
+          handle: userDetails?.handle || me.handle,
+          email: userDetails?.email || me.email,
+          description: userDetails?.description ?? null,
+        };
         saveSession(token, user);
         setSession({ token, user });
       })
@@ -65,10 +77,23 @@ export default function App() {
         if (cancelled) return;
         clearSession();
         setSession({ token: null, user: null });
+      })
+      .finally(() => {
+        if (!cancelled) setSessionChecked(true);
       });
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      clearSession();
+      setSession({ token: null, user: null });
+      setSessionChecked(true);
+    }
+    window.addEventListener("abacachat:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("abacachat:unauthorized", handleUnauthorized);
   }, []);
 
   useEffect(() => {
@@ -628,6 +653,14 @@ export default function App() {
     setSelectedCommunityId(created.id);
     setActiveWall("community");
     return created;
+  }
+
+  if (!sessionChecked) {
+    return (
+      <main className="wf-screen">
+        <p className="wf-status">Validando sessão…</p>
+      </main>
+    );
   }
 
   if (!session.token || !session.user) {

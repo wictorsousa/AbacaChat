@@ -18,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.AbacaChat.auth.DTO.LoginRequest;
 import com.AbacaChat.auth.DTO.LoginResponse;
+import com.AbacaChat.auth.DTO.MeResponse;
 import com.AbacaChat.auth.DTO.RegisterRequest;
 import com.AbacaChat.auth.DTO.VerifiedUserResponse;
 import com.AbacaChat.auth.Domain.Entity.AuthCredential;
@@ -102,6 +103,60 @@ class AuthServiceTest {
                 .thenReturn(Optional.of(inactive));
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("gabriel", "segredo123")))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    @Test
+    void shouldReturnMeWhenCredentialExistsAndIsActive() {
+        UUID userId = UUID.randomUUID();
+        VerifiedUserResponse user = new VerifiedUserResponse(userId, "Gabriel", "gabriel", "gabriel@example.com");
+        String token = jwtService.generateToken(user);
+        AuthCredential cred = AuthCredential.builder()
+                .userId(userId)
+                .nickname("Gabriel Atualizado")
+                .handle("gabriel")
+                .email("gabriel@example.com")
+                .passwordHash("hash")
+                .active(true)
+                .build();
+
+        when(credentialRepository.findById(userId)).thenReturn(Optional.of(cred));
+
+        MeResponse me = authService.me("Bearer " + token);
+
+        assertThat(me.id()).isEqualTo(userId.toString());
+        assertThat(me.nickname()).isEqualTo("Gabriel Atualizado");
+    }
+
+    @Test
+    void shouldRejectMeWhenUserDoesNotExistInDatabase() {
+        UUID userId = UUID.randomUUID();
+        String token = jwtService.generateToken(
+                new VerifiedUserResponse(userId, "Fantasma", "fantasma", "fantasma@example.com"));
+
+        when(credentialRepository.findById(userId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.me("Bearer " + token))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    @Test
+    void shouldRejectMeWhenCredentialIsInactive() {
+        UUID userId = UUID.randomUUID();
+        String token = jwtService.generateToken(
+                new VerifiedUserResponse(userId, "Gabriel", "gabriel", "gabriel@example.com"));
+        AuthCredential inactive = AuthCredential.builder()
+                .userId(userId)
+                .nickname("Gabriel")
+                .handle("gabriel")
+                .email("gabriel@example.com")
+                .passwordHash("hash")
+                .active(false)
+                .build();
+
+        when(credentialRepository.findById(userId)).thenReturn(Optional.of(inactive));
+
+        assertThatThrownBy(() -> authService.me("Bearer " + token))
                 .isInstanceOf(InvalidCredentialsException.class);
     }
 }
