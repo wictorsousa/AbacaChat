@@ -1,4 +1,9 @@
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3030";
+const dynamicApiUrl =
+  typeof window !== "undefined" && window.location?.hostname
+    ? `${window.location.protocol}//${window.location.hostname}:3030`
+    : "http://localhost:3030";
+
+export const API_URL = import.meta.env.VITE_API_URL || dynamicApiUrl;
 
 const TOKEN_KEY = "abacachat_token";
 const USER_KEY = "abacachat_user";

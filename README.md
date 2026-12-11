@@ -48,9 +48,12 @@ Após finalizar, acesse direto:
 | Ação | Comando | Observação |
 | --- | --- | --- |
 | Subir tudo | `make up` | Cria cluster, builda, carrega e implanta os 11 serviços + infra. |
+| Popular dados iniciais | `make seed` | Executa `scripts/seed.py` criando usuários, notas, comunidades, posts, enquetes e threads via API. |
 | Atualizar 1 serviço | `make restart SVC=gateway` | Rebuilda, carrega no `kind` e reinicia só o deployment informado. |
+| Matar 1 serviço | `make finish SVC=notes` | Escala o serviço (deployment ou statefulset, incluindo `rabbitmq`, `redis`, `postgres`) para `0` réplicas, encerrando seu pod. |
+| Religar 1 serviço | `make start SVC=notes` | Escala o serviço de volta para `1` réplica e aguarda ficar pronto (ou use `make deploy` para restaurar todos). |
 | Ver status | `make status` | Mostra pods e services do namespace `abacachat`. |
-| Ver logs | `make logs SVC=gateway` | Segue os logs do deployment informado (`user`, `authentication`, `audit`, `notes`, `notification`, `recommendation`, `kernel`). |
+| Ver logs | `make logs SVC=gateway` | Segue os logs do deployment informado (`user`, `authentication`, `audit`, `notes`, `notification`, `recommendation`, `kernel`, `topics`, `reactions`, `frontend`). |
 | Só reaplicar YAML | `make deploy` | Reaplica `k8s/overlays/kind` e aguarda os rollouts. |
 | Derrubar deployments | `make down` | Remove os recursos aplicados mantendo o cluster. |
 | Apagar cluster | `make destroy` | Encerra e remove o cluster `kind` por completo. |
