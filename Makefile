@@ -34,15 +34,15 @@ SERVICE_REPLICAS := \
 	frontend:$(FRONTEND_REPLICAS)
 TARGET_SERVICES := $(if $(SVC),$(SVC),$(SERVICES))
 
-.PHONY: help up cluster-up build load deploy ensure-dbs restart start scale finish status logs port-forward seed down destroy
+.PHONY: help up cluster-up build load deploy ensure-dbs restart start scale finish kill status watch logs port-forward seed down destroy
 
 help: ## Mostra os comandos disponíveis
 	@echo "Comandos disponíveis:"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-15s %s\n", $$1, $$2}'
 	@echo ""
 	@echo "Variáveis úteis:"
-	@echo "  SVC=<nome>              Aplica build/load/restart/start/scale/finish/logs apenas em um serviço (ex: make restart SVC=gateway)"
-	@echo "  N=<n>                   Quantidade de pods a derrubar no make finish (se omitido, derruba todos)"
+	@echo "  SVC=<nome>              Aplica build/load/restart/start/scale/finish/kill/watch/logs apenas em um serviço (ex: make restart SVC=gateway)"
+	@echo "  N=<n>                   Quantidade de pods a derrubar no make finish ou make kill (se omitido, derruba todos)"
 	@echo "  REPLICAS=<n>            Número padrão de réplicas dos serviços no make up/deploy e alvo do make scale (padrão: 1)"
 	@echo "  <SERVICO>_REPLICAS=<n>  Sobrescreve réplicas de um serviço no make up/deploy (ex: make up KERNEL_REPLICAS=3 GATEWAY_REPLICAS=2)"
 	@echo "  JOBS=4                  Número de builds Docker em paralelo (padrão: 4)"
@@ -187,8 +187,31 @@ finish: ## Derruba todos os pods de um serviço (ou N pods se N=<n> for informad
 		kubectl -n "$(NAMESPACE)" rollout status "$$kind/$(SVC)" --timeout=300s; \
 	fi
 
+kill: ## Deleta pods de um serviço para testar auto-recuperação (opcional: N=<n>, ex: make kill SVC=postgres N=1)
+	@if [ -z "$(SVC)" ]; then echo "Erro: informe SVC=<nome> (ex: make kill SVC=postgres)"; exit 1; fi
+	@if [ -n "$(N)" ] && ! printf '%s' "$(N)" | grep -Eq '^[1-9][0-9]*$$'; then \
+		echo "Erro: N deve ser um inteiro >= 1 (recebido: '$(N)')"; exit 1; \
+	fi
+	@targets=$$(kubectl -n "$(NAMESPACE)" get pods -l "app=$(SVC)" -o name); \
+	if [ -z "$$targets" ]; then \
+		echo "Erro: nenhum pod encontrado para 'app=$(SVC)' no namespace $(NAMESPACE)."; exit 1; \
+	fi; \
+	if [ -n "$(N)" ]; then \
+		targets=$$(printf '%s\n' "$$targets" | head -n "$(N)"); \
+	fi; \
+	count=$$(printf '%s\n' "$$targets" | wc -l | tr -d ' '); \
+	echo "==> Deletando $$count pod(s) de $(SVC)..."; \
+	kubectl -n "$(NAMESPACE)" delete $$targets
+
 status: ## Lista pods e services do namespace abacachat
 	kubectl -n "$(NAMESPACE)" get pods,svc -o wide
+
+watch: ## Acompanha os pods em tempo real (opcional: SVC=<nome>, ex: make watch SVC=postgres)
+	@if [ -n "$(SVC)" ]; then \
+		kubectl -n "$(NAMESPACE)" get pods -l "app=$(SVC)" -w; \
+	else \
+		kubectl -n "$(NAMESPACE)" get pods -w; \
+	fi
 
 logs: ## Acompanha logs de um serviço (ex: make logs SVC=gateway)
 	@if [ -z "$(SVC)" ]; then echo "Erro: informe SVC=<nome> (ex: make logs SVC=gateway)"; exit 1; fi
